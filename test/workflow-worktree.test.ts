@@ -16,7 +16,7 @@ import {
   isWorktreeAbort,
   prepareWorkflowWorktree,
   WorktreeIsolationError,
-} from "../pi-extension/subagents/workflow/worktree.ts";
+} from "../extension/subagents/workflow/worktree.ts";
 
 const ROOT = realpathSync.native(tmpdir());
 const GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();

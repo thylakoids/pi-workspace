@@ -2,14 +2,23 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { runScript, type StartScriptOptions } from '../../pi-extension/subagents/workflow/runner.ts';
-import subagents from '../../pi-extension/subagents/index.ts';
+import { runScript, type StartScriptOptions } from '../../extension/subagents/workflow/runner.ts';
+import workspace from '../../extension/index.ts';
 
 export default function (pi: ExtensionAPI) {
-  subagents(pi);
+  workspace(pi);
   pi.on('session_start', async () => {
     const report = process.env.PI_PACKAGE_REPORT!;
     try {
+      const commands = pi.getCommands().map(c => c.name);
+      for (const name of ['sessions', 'side', 'subagent', 'workflow']) {
+        assert.equal(commands.filter(c => c === name).length, 1, name);
+      }
+      const tools = pi.getAllTools();
+      for (const name of ['subagent', 'subagents_list', 'subagent_message', 'subagent_inspect', 'subagent_interrupt', 'workflow']) {
+        assert.equal(tools.filter(t => t.name === name).length, 1, name);
+      }
+      assert.equal(tools.find(t => t.name === 'workflow')?.exposure, 'codemode');
       const execute = (code: string, options: Partial<StartScriptOptions> = {}) => runScript({
         code, args: {}, startedAt: Date.now(), seed: 7, signal: new AbortController().signal,
         onCall(call, deliver) {

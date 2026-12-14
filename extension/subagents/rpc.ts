@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { resolve } from 'node:path';
+import type { ChatLine as Line } from '../types.ts';
 
 export const MODEL_EFFORT_SUFFIX = /:(off|minimal|low|medium|high|xhigh|max)$/;
 
@@ -22,7 +23,7 @@ export interface Row {
   workflow?: boolean;
   readOnly?: boolean;
 }
-export interface Line { kind: 'user' | 'assistant' | 'tool' | 'error'; text: string }
+export type { Line };
 export interface Outcome { summary: string; error?: string; interrupted?: boolean }
 
 function body(message: any): string {

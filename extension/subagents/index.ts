@@ -904,9 +904,10 @@ function interrupt(id: string) {
   live.rpc.interrupt();
 }
 
+export type AgentFeed = ReturnType<typeof feedForSession>;
+
 function feedForSession() {
   return {
-    version: 1,
     snapshot: () => ({ rows: structuredClone([...rows.values()]), pending: pendingDelivery + reservedNames.size + workflowViews().length }),
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     history,
@@ -937,11 +938,11 @@ function renderDispatch(result: { details?: unknown; content: { type: string; te
   return new Text(icon + " " + name + theme.fg("dim", " — " + (queued ? "message queued" : verb)), 0, 0);
 }
 
-export default function subagentsExtension(pi: ExtensionAPI) {
+export default function registerSubagents(pi: ExtensionAPI, show?: (name?: string) => void) {
   const nested = process.env.PI_SUBAGENT_RPC === '1';
   if (nested && !SUBAGENT_ALLOWLIST) return;
-  // An unrestricted worker may discover an adapter that also imports this
-  // extension. jiti can instantiate it twice, but a launch owns one tool set.
+  // Nested workers can load both the package and the explicit worker entry.
+  // Only one module instance may register tools for a launch.
   if (nested) {
     const key = Symbol.for('pi-interactive-subagents/registered-launch');
     const owner = globalThis as any;
@@ -951,7 +952,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     pi.on('session_shutdown', () => { if (owner[key] === launch) delete owner[key]; });
   }
   const feed = feedForSession();
-  let off: (() => void) | undefined;
   pi.on('session_shutdown', () => { shuttingDown = true; });
   pi.on('model_select', event => captureSessionDefaults(pi, event.model));
   pi.on('session_start', (_event, ctx) => {
@@ -960,11 +960,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     shuttingDown = false;
     captureSessionDefaults(pi, ctx.model);
     if (ctx.sessionManager) loadHistory();
-    if (!nested) {
-      off?.();
-      off = pi.events?.on('workspace:connect', (p: any) => p.accept(feed));
-      pi.events?.emit('workspace:ready', feed);
-    }
     changed();
   });
   if (nested) {
@@ -1232,12 +1227,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
   if (!nested) pi.registerCommand('subagent', {
     description: 'Open Agents, or launch /subagent worker <task>',
     handler: async (args, ctx) => {
-      if (!args.trim()) return pi.events.emit('workspace:agents', {});
+      if (!args.trim()) return show?.();
       const [agent, task] = args.trim().split(/\s(.*)/s);
       if (!task?.trim()) return ctx.ui.notify('Usage: /subagent worker <task>', 'error');
       try {
         const { name } = await launchNamed({ agent, task: task.trim() }, ctx);
-        pi.events.emit('workspace:agents', { name });
+        show?.(name);
       } catch (error: any) { ctx.ui.notify(error.message, 'error'); }
     },
   });
@@ -1266,7 +1261,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       }),
       agentDir: getAgentConfigDir,
       cwd: () => latestCtx?.cwd ?? process.cwd(),
-      focus: async name => { pi.events.emit('workspace:agents', { name }); return { ok: true }; },
+      focus: async name => { show?.(name); return { ok: true }; },
     };
     const workflowService = createWorkflowSubagentService(surface);
     (globalThis as any).__pi_interactive_subagents.workflow = workflowService;
@@ -1289,7 +1284,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
 
   pi.on('session_shutdown', async () => {
-    off?.();
     listeners.clear();
     await Promise.all([...runningSubagents.values()].map(r => { r.rpc.interrupt(); return r.completion; }));
     latestCtx = null;
@@ -1477,4 +1471,5 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     };
   });
 
+  return feed;
 }

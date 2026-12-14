@@ -5,10 +5,10 @@ import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireLock, releaseLock } from '../pi-extension/subagents/workflow/journal.ts';
-import { RUN_LOCK_HELPER } from '../pi-extension/subagents/workflow/run-lock.ts';
+import { acquireLock, releaseLock } from '../extension/subagents/workflow/journal.ts';
+import { RUN_LOCK_HELPER } from '../extension/subagents/workflow/run-lock.ts';
 
-const moduleUrl = new URL('../pi-extension/subagents/workflow/journal.ts', import.meta.url).href;
+const moduleUrl = new URL('../extension/subagents/workflow/journal.ts', import.meta.url).href;
 function directory(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'workflow-lock-crash-'));
   t.after(() => rmSync(dir, {recursive:true,force:true}));

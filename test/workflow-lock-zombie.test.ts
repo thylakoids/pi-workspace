@@ -5,8 +5,8 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RUN_LOCK_HELPER } from '../pi-extension/subagents/workflow/run-lock.ts';
-import { acquireLock, releaseLock } from '../pi-extension/subagents/workflow/journal.ts';
+import { RUN_LOCK_HELPER } from '../extension/subagents/workflow/run-lock.ts';
+import { acquireLock, releaseLock } from '../extension/subagents/workflow/journal.ts';
 
 it('an unreaped zombie owner does not strand its workflow lock', { timeout: 15000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-zombie-lock-'));

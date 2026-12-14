@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import extension, { __test__ } from '../pi-extension/subagents/index.ts';
+import extension, { __test__ } from '../extension/subagents/index.ts';
 
 let dir: string;
 const cwd = process.cwd();

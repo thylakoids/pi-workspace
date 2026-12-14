@@ -1,6 +1,6 @@
 ---
 name: workflow-authoring
-description: Write or adapt JavaScript workflows for pi-interactive-subagents, choosing pipeline, barriers, per-finding fan-out, voting, synthesis or bounded iteration. Use when authoring a workflow or explicitly asked to orchestrate agents; ordinary tasks do not authorize a workflow.
+description: Write or adapt JavaScript workflows for pi-workspace, choosing pipeline, barriers, per-finding fan-out, voting, synthesis or bounded iteration. Use when authoring a workflow or explicitly asked to orchestrate agents; ordinary tasks do not authorize a workflow.
 ---
 
 # Workflow authoring

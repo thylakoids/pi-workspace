@@ -2,7 +2,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -23,17 +23,22 @@ it('the production package installs cleanly and offline, then runs one worker ba
   const installed = join(dir,'node_modules',manifest.name);
   assert.equal(existsSync(join(dir,'node_modules/@mariozechner')),false,'no legacy Pi packages may be pulled in');
   assert.equal(existsSync(join(dir,'node_modules/@sinclair/typebox')),false,'no legacy TypeBox copy may be pulled in');
-  // The fixture's relative imports must resolve INSIDE the installed tarball,
-  // never back to the development checkout and its node_modules.
+  // Keep test fixtures out of the distribution, but resolve all imports inside the installed package.
+  assert.deepEqual(manifest.pi.extensions, ['./extension/index.ts']);
+  assert.ok(existsSync(join(installed, 'agents/worker.md')));
+  assert.ok(existsSync(join(installed, 'skills/workflow-authoring/SKILL.md')));
   const fixture = join(installed,'test/packaging/sandbox-fixture.ts');
-  assert.ok(existsSync(fixture));
+  assert.ok(!existsSync(fixture));
+  mkdirSync(join(installed, 'test/packaging'), { recursive: true });
+  copyFileSync(join(root, 'test/packaging/sandbox-fixture.ts'), fixture);
   const pi = join(dir,'node_modules/.bin/pi');
   assert.equal(execFileSync(pi,['--version'],{encoding:'utf8'}).trim(),manifest.devDependencies['@earendil-works/pi-coding-agent']);
   const config = join(dir,'agent-config');
   mkdirSync(config);
   const report = join(dir,'report.json');
-  const output = execFileSync(pi,['-p','-ne','-ns','-np','-nc','--no-mcp','-e',fixture,'--no-session','package sandbox probe'],{
-    cwd:dir,env:{...process.env,PI_CODING_AGENT_DIR:config,PI_PACKAGE_REPORT:report,PI_OFFLINE:'1'},
+  writeFileSync(join(config,'models.json'), JSON.stringify({providers:{localtest:{api:'openai-completions',apiKey:'dummy',baseUrl:'http://127.0.0.1:1/v1',models:[{id:'test'}]}}}));
+  const output = execFileSync(pi,['--offline','--model','localtest/test','-p','-ne','-ns','-np','-nc','--no-mcp','-e',fixture,'--no-session','package sandbox probe'],{
+    cwd:dir,env:{PATH:process.env.PATH, HOME:dir, PI_CODING_AGENT_DIR:config,PI_PACKAGE_REPORT:report,PI_OFFLINE:'1'},
     encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe'],
   });
   assert.ok(existsSync(report),output);

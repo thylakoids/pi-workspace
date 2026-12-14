@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, existsSync, rmSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { scanClosed } from "../extension/closed.ts";
 import { writeRecord, registryDir } from "../extension/registry.ts";
 import { readClosedCache, writeClosedCache } from "../extension/closed-cache.ts";

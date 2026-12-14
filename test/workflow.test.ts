@@ -12,21 +12,21 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { WorkflowManager } from "../pi-extension/subagents/workflow/manager.ts";
+import { WorkflowManager } from "../extension/subagents/workflow/manager.ts";
 import {
   BUNDLED_WORKFLOWS_DIR,
   listSavedWorkflows,
   parseScript,
   readScriptFile,
   WorkflowScriptError,
-} from "../pi-extension/subagents/workflow/script.ts";
+} from "../extension/subagents/workflow/script.ts";
 import {
   buildWorkflowDescription,
   readAuthoringGuide,
   sizeGuideline,
   workflowSize,
-} from "../pi-extension/subagents/workflow/authoring.ts";
-import { registerWorkflowExtension } from "../pi-extension/subagents/workflow/index.ts";
+} from "../extension/subagents/workflow/authoring.ts";
+import { registerWorkflowExtension } from "../extension/subagents/workflow/index.ts";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import {
@@ -35,8 +35,8 @@ import {
   callActions,
   workflowSummary,
   type WorkflowPanelOptions,
-} from "../pi-extension/subagents/workflow/ui.ts";
-import { WORKFLOW_GLOBALS } from "../pi-extension/subagents/workflow/runner.ts";
+} from "../extension/subagents/workflow/ui.ts";
+import { WORKFLOW_GLOBALS } from "../extension/subagents/workflow/runner.ts";
 import type {
   WorkflowAgentResultMeta,
   WorkflowRunView,
@@ -44,7 +44,7 @@ import type {
   WorkflowSubagentHandle,
   WorkflowSubagentRequest,
   WorkflowSubagentService,
-} from "../pi-extension/subagents/workflow/types.ts";
+} from "../extension/subagents/workflow/types.ts";
 
 /** Records every spawn and answers with a configurable scripted result. */
 class FakeSubagentService implements WorkflowSubagentService {

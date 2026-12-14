@@ -22,12 +22,15 @@ test("real Pi TUI renames inline and exits Idle targets; reload and stale/busy c
   console.log("Real Pi exit evidence: " + dir);
   const agent = join(dir, "agent"), registry = join(agent, "session-panel", "registry");
   mkdirSync(join(agent, "session-panel"), { recursive: true });
-  writeFileSync(join(agent, "settings.json"), JSON.stringify({ theme: "dark" }));
+  writeFileSync(join(agent, "settings.json"), JSON.stringify({ theme: "dark", defaultProvider: "localtest", defaultModel: "test" }));
+  writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { localtest: {
+    api: "openai-completions", apiKey: "dummy", baseUrl: "http://127.0.0.1:1/v1", models: [{ id: "test" }],
+  } } }));
   writeFileSync(join(agent, "session-panel", "config.json"), "{}\n");
   const path = (process.env.PATH ?? "").split(delimiter).filter(entry => !entry.endsWith("/node_modules/.bin")).join(delimiter);
   const pi = process.env.PI_TEST_PI || execFileSync("which", ["pi"], { env: { ...process.env, PATH: path }, encoding: "utf8" }).trim();
   const socket = join(dir, "tmux.sock");
-  const tmux = (args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const tmux = (args: string[]) => execFileSync("tmux", ["-f", "/dev/null", "-S", socket, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const fixtures: { role: string; pane: string; file: string }[] = [];
   const events = (role: string) => existsSync(join(dir, role + ".events.jsonl"))
     ? readFileSync(join(dir, role + ".events.jsonl"), "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
@@ -48,9 +51,9 @@ test("real Pi TUI renames inline and exits Idle targets; reload and stale/busy c
       { type: "session_info", id: "n", parentId: "u", name: "E2E " + role },
     ].map(row => JSON.stringify(row)).join("\n") + "\n");
     const pane = tmux(["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", role, "-x", "120", "-y", "35", "-c", dir,
-      "env", "PATH=" + path, "PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1", "TERM=xterm-256color",
+      "env", "-i", "HOME=" + dir, "PATH=" + path, "PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1", "TERM=xterm-256color",
       "PI_PANEL_EXIT_LIVE_DIR=" + dir, "PI_PANEL_EXIT_LIVE_ROLE=" + role,
-      pi, "--offline", "-ne", "-ns", "-np", "-nc", "--no-mcp", "--no-tools", "--approve",
+      pi, "--offline", "--model", "localtest/test", "-ne", "-ns", "-np", "-nc", "--no-mcp", "--no-tools", "--approve",
       "-e", resolve(import.meta.dirname, "../extension/index.ts"), "-e", resolve(import.meta.dirname, "fixtures/exit-live.ts"), "--session-dir", dir, "--session", file]);
     tmux(["set-option", "-g", "remain-on-exit", "on"]);
     const fixture = { role, pane, file }; fixtures.push(fixture);

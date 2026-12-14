@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { initTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { Agents, renderAgentStatus, type AgentRow, type AgentFeed } from "../extension/agents.ts";
@@ -8,35 +7,25 @@ import { RightPanel } from "../extension/right.ts";
 
 const row = (id: string): AgentRow => ({ id, name: id, task: id, startedAt: Date.now(), state: "running" });
 
-test("feed connects in either order, protects pending delivery immediately and releases all listeners", () => {
-  for (const early of [true, false]) {
-    const bus = new EventEmitter(), agents = new Agents();
-    const events = { emit: bus.emit.bind(bus), on(k: string, f: () => void) { bus.on(k, f); return () => bus.off(k, f); } };
-    let notify: (() => void) | undefined;
-    const snapshot = { rows: [row("alpha")], pending: 0 };
-    const feed = { version: 1, snapshot: () => structuredClone(snapshot), subscribe(f: () => void) {
-      assert.equal(notify, undefined); notify = f; return () => { notify = undefined; };
-    } };
-    if (early) bus.on("workspace:connect", req => req.accept(feed));
-    const busy: boolean[] = [];
-    const opened: unknown[] = [];
-    agents.connect({ events } as any, () => busy.push(agents.busy), name => opened.push(name));
-    bus.emit("workspace:ready", feed);
-    assert.equal(agents.busy, true);
-    snapshot.rows[0]!.state = "done";
-    snapshot.pending = 1;
-    notify!();
-    assert.equal(agents.busy, true);
-    snapshot.pending = 0;
-    notify!();
-    assert.deepEqual(busy, [true, false]);
-    assert.deepEqual(opened, []);
-    bus.emit("workspace:agents", { name: "alpha" });
-    agents.dispose();
-    bus.emit("workspace:agents", {});
-    assert.deepEqual(opened, ["alpha"]);
-    assert.equal(notify, undefined);
-  }
+test("the runtime snapshot protects pending delivery immediately and releases its listener", () => {
+  const agents = new Agents();
+  let notify: (() => void) | undefined;
+  const snapshot = { rows: [row("alpha")], pending: 0 };
+  agents.feed = { snapshot: () => structuredClone(snapshot), subscribe(f: () => void) {
+    assert.equal(notify, undefined); notify = f; return () => { notify = undefined; };
+  } } as AgentFeed;
+  const busy: boolean[] = [];
+  agents.connect(() => busy.push(agents.busy), () => assert.fail("automatic focus"));
+  snapshot.rows[0]!.state = "done";
+  snapshot.pending = 1;
+  notify!();
+  assert.equal(agents.busy, true);
+  snapshot.pending = 0;
+  notify!();
+  assert.deepEqual(busy, [true, false]);
+  agents.dispose();
+  assert.equal(notify, undefined);
+  assert.equal(agents.show, undefined);
 });
 
 initTheme("dark");
@@ -231,7 +220,7 @@ test("Main widget clicks follow the painted launch, including waiting-first and 
   const agents = new Agents();
   t.after(() => agents.dispose());
   const opened: (string | undefined)[] = [];
-  agents.connect({ events: { on: () => () => {}, emit() {} } } as any, () => {}, name => opened.push(name));
+  agents.show = name => opened.push(name);
   let widget: any;
   const ui = { setWidget(_: string, build?: Function) {
     widget?.dispose();

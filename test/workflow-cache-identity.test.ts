@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deferred, fixture, script } from './helpers/workflow.ts';
-import { callKey, legacyCallKey } from '../pi-extension/subagents/workflow/journal.ts';
+import { callKey, legacyCallKey } from '../extension/subagents/workflow/journal.ts';
 
 const identity = { kind: 'agent', label: 'before', prompt: 'same task', agent: 'worker' };
 

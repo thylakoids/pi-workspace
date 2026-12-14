@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { WorkflowRunView } from '../../pi-extension/subagents/workflow/types.ts';
+import type { WorkflowRunView } from '../../extension/subagents/workflow/types.ts';
 
 /** Count the blocking branch, not unrelated inspections of its marker file. */
 export function isStallRecoveryCommand(call: any): boolean {

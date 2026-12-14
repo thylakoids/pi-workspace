@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { getLeafId, summarizeSession } from '../pi-extension/subagents/session.ts';
+import { getLeafId, summarizeSession } from '../extension/subagents/session.ts';
 
 function fixture(t: any) {
   const dir = mkdtempSync(join(tmpdir(),'pi-branch-'));

@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import extension from '../pi-extension/subagents/index.ts';
-import { registerName } from '../pi-extension/subagents/session.ts';
+import extension from '../extension/subagents/index.ts';
+import { registerName } from '../extension/subagents/session.ts';
 
 it('old, orphaned and completed workflow records cannot make a new workspace busy or writable', async t => {
   const dir = mkdtempSync(join(tmpdir(),'rpc-history-'));
@@ -24,17 +24,15 @@ it('old, orphaned and completed workflow records cannot make a new workspace bus
   mkdirSync(cli, {recursive:true});
   writeFileSync(join(cli,'result.json'), JSON.stringify({summary:'saved'}));
   const events = new EventEmitter();
-  let feed: any;
-  events.on('workspace:ready', f => feed = f);
+  let opened = false;
   const commands = new Map();
-  extension({events:{ on(k,f) { events.on(k,f); return () => events.off(k,f); }, emit: events.emit.bind(events) },
+  const feed = extension({
     on:events.on.bind(events),registerTool(){}, registerCommand(k,v){commands.set(k,v);},
     registerShortcut(){}, registerMessageRenderer(){}, getThinkingLevel:()=>'off', sendMessage:()=>assert.fail('history must not trigger a turn'),
-  } as any);
+  } as any, () => { opened = true; })!;
   const ctx = {cwd:dir,sessionManager:{getSessionId:()=>'parent',getSessionDir:()=>dir,getSessionFile:()=>join(dir,'parent.jsonl')}};
   events.emit('session_start',{},ctx);
-  let opened = false;
-  events.once('workspace:agents',()=> { opened = true; });
+  assert.equal(opened, false);
   await commands.get('subagent').handler('',ctx);
   assert.ok(opened);
   const { rows,pending } = feed.snapshot();
@@ -50,5 +48,5 @@ it('old, orphaned and completed workflow records cannot make a new workspace bus
     if (row.id === 'orphan') assert.equal(lines.at(-1).kind, 'error');
   }
   for (const f of events.listeners('session_shutdown')) await f({reason:'quit'},ctx);
-  assert.equal(events.listenerCount('workspace:connect'),0);
+  assert.deepEqual(feed.snapshot().rows, []);
 });

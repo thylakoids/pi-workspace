@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, rmSync, mkdirSync } from "n
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { shortCwd } from "../extension/format.ts";
 import { sidebarWidth } from "../extension/sidebar.ts";
 import { SessionsPanel } from "../extension/panel.ts";

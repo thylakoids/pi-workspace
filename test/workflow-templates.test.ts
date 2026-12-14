@@ -3,8 +3,8 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CANONICAL_WORKFLOW } from '../pi-extension/subagents/workflow/authoring.ts';
-import { BUNDLED_WORKFLOWS_DIR } from '../pi-extension/subagents/workflow/script.ts';
+import { CANONICAL_WORKFLOW } from '../extension/subagents/workflow/authoring.ts';
+import { BUNDLED_WORKFLOWS_DIR } from '../extension/subagents/workflow/script.ts';
 import { fixture } from './helpers/workflow.ts';
 
 const source = (name: string) => readFileSync(join(BUNDLED_WORKFLOWS_DIR, name + '.js'), 'utf8');

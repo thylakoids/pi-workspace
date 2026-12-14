@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture, deferred, script } from './helpers/workflow.ts';
-import { buildWorkflowDescription } from '../pi-extension/subagents/workflow/authoring.ts';
-import { listBundledWorkflows } from '../pi-extension/subagents/workflow/script.ts';
-import { workflowSummary } from '../pi-extension/subagents/workflow/ui.ts';
+import { buildWorkflowDescription } from '../extension/subagents/workflow/authoring.ts';
+import { listBundledWorkflows } from '../extension/subagents/workflow/script.ts';
+import { workflowSummary } from '../extension/subagents/workflow/ui.ts';
 
 it('VM clock stays fixed across budget, log and phase results, global aliases and resume', async t => {
   let wall = 1_700_000_000_000;

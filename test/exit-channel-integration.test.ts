@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { readRecord, registryDir } from "../extension/registry.ts";
 import { stopRegisteredSession } from "../extension/exit.ts";
 import { rowFromRecord } from "../extension/live.ts";

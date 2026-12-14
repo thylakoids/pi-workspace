@@ -61,10 +61,10 @@ async function measure(journal: URL) {
 it('lock transactions allow heartbeat callbacks during 20 acquire/release cycles', { timeout: 20000 }, async t => {
   const baseline = process.env.WORKFLOW_LOCK_BENCHMARK_BASELINE;
   if (baseline) {
-    const journal = pathToFileURL(resolve(baseline, 'pi-extension/subagents/workflow/journal.ts'));
+    const journal = pathToFileURL(resolve(baseline, 'extension/subagents/workflow/journal.ts'));
     t.diagnostic(JSON.stringify({ label: 'baseline', ...await measure(journal) }));
   }
-  const result = await measure(new URL('../pi-extension/subagents/workflow/journal.ts', import.meta.url));
+  const result = await measure(new URL('../extension/subagents/workflow/journal.ts', import.meta.url));
   t.diagnostic(JSON.stringify({ label: 'current', node: process.version, platform: process.platform, arch: process.arch, ...result }));
   // Callback progress catches a synchronous regression without a flaky latency limit.
   assert.ok(result.heartbeatsDuringWork > 0, 'the main thread must service timers while lock helpers run');

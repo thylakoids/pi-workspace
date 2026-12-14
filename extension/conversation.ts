@@ -1,6 +1,6 @@
 import { getMarkdownTheme, getSelectListTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { Editor, Markdown, stripTerminalSequences, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
-import type { ChatLine } from "./side.ts";
+import type { ChatLine } from "./types.ts";
 
 /** Per-thread composer and viewport. No transport, focus routing or launch policy here. */
 export class ConversationView {

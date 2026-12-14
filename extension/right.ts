@@ -4,7 +4,8 @@ import { active, agentStatus, type Agents, type AgentRow } from "./agents.ts";
 import { isFocusToggle } from "./editor.ts";
 import { ConversationView } from "./conversation.ts";
 import { cleanLabel as clean, padEndVisible as pad } from "./format.ts";
-import type { ChatLine, SideThread } from "./side.ts";
+import type { SideThread } from "./side.ts";
+import type { ChatLine } from "./types.ts";
 
 export type Tab = "side" | "agents";
 type Reply = { id: string; requestId: string; index: number; input: ConversationView };

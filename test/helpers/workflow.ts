@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { TestContext } from 'node:test';
-import { WorkflowManager, type WorkflowManagerOptions } from '../../pi-extension/subagents/workflow/manager.ts';
-import type { WorkflowSubagentRequest, WorkflowSubagentService } from '../../pi-extension/subagents/workflow/types.ts';
+import { WorkflowManager, type WorkflowManagerOptions } from '../../extension/subagents/workflow/manager.ts';
+import type { WorkflowSubagentRequest, WorkflowSubagentService } from '../../extension/subagents/workflow/types.ts';
 
 export interface Reply {
   value?: unknown;

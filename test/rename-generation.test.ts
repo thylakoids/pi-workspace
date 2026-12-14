@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateSessionTitle, createNamer, capInput, RENAME_CONTENT_LIMIT } from "../extension/naming.ts";
 import { SessionsPanel } from "../extension/panel.ts";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { readRegistry, registryDir, writeRecord } from "../extension/registry.ts";
 

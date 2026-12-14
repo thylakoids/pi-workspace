@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { getLeafId, summarizeSession } from '../pi-extension/subagents/session.ts';
-import { WorkflowPanel, createPanelRenderState, workflowSummary } from '../pi-extension/subagents/workflow/ui.ts';
-import { registerWorkflowExtension } from '../pi-extension/subagents/workflow/index.ts';
-import { WorkflowManager } from '../pi-extension/subagents/workflow/manager.ts';
+import { getLeafId, summarizeSession } from '../extension/subagents/session.ts';
+import { WorkflowPanel, createPanelRenderState, workflowSummary } from '../extension/subagents/workflow/ui.ts';
+import { registerWorkflowExtension } from '../extension/subagents/workflow/index.ts';
+import { WorkflowManager } from '../extension/subagents/workflow/manager.ts';
 import { deferred, fixture, script } from './helpers/workflow.ts';
 
 for (const ending of ['', '\r\n \t\r\n']) it(`leaf lookup reads only the final record, preserving UTF-8 across chunks (${JSON.stringify(ending)})`, t => {

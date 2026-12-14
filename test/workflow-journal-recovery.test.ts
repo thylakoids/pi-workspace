@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendJournal, loadJournal } from '../pi-extension/subagents/workflow/journal.ts';
-import type { WorkflowJournalEntry } from '../pi-extension/subagents/workflow/types.ts';
+import { appendJournal, loadJournal } from '../extension/subagents/workflow/journal.ts';
+import type { WorkflowJournalEntry } from '../extension/subagents/workflow/types.ts';
 import { fixture, script } from './helpers/workflow.ts';
 
 function entry(key: string): WorkflowJournalEntry {
@@ -50,7 +50,7 @@ for (const fault of ['short-write', 'zero-write', 'flush-failure']) {
     const dir = mkdtempSync(join(tmpdir(), 'workflow-journal-io-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, 'journal.jsonl');
-    const module = new URL('../pi-extension/subagents/workflow/journal.ts', import.meta.url).href;
+    const module = new URL('../extension/subagents/workflow/journal.ts', import.meta.url).href;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
       import fs from 'node:fs';
       import assert from 'node:assert/strict';

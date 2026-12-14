@@ -1,5 +1,7 @@
 # Authoring reference
 
+See the pi-workspace [workflow guide](../../../docs/workflow.md) for run controls and recovery, and [subagents](../../../docs/subagents.md) for worker permissions.
+
 ## Contents
 
 - Script and data contracts

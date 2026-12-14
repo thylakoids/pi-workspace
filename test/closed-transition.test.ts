@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { createExitControl } from "../extension/exit-control.ts";
 import { readRecord, removeRecord, writeRecord, registryDir } from "../extension/registry.ts";
 

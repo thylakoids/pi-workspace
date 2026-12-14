@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inspectNamedSubagent } from "../pi-extension/subagents/lifecycle.ts";
-import { registerName } from "../pi-extension/subagents/session.ts";
-import { type SubagentActivityPhase, type SubagentActivityState } from "../pi-extension/subagents/activity.ts";
+import { inspectNamedSubagent } from "../extension/subagents/lifecycle.ts";
+import { registerName } from "../extension/subagents/session.ts";
+import { type SubagentActivityPhase, type SubagentActivityState } from "../extension/subagents/activity.ts";
 
 function fixture(t: any) {
   const dir = mkdtempSync(join(tmpdir(), "pi-inspect-"));

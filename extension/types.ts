@@ -1,5 +1,6 @@
 import type { ExitControl } from "./exit-control.ts";
-/** Shared vocabulary for the panel. See GLOSSARY.md. */
+/** Shared vocabulary for the workspace. See GLOSSARY.md. */
+export interface ChatLine { kind: "user" | "assistant" | "tool" | "error"; text: string }
 
 export type SessionState = "working" | "idle" | "closed";
 

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { readRecord, registryDir, removeRecord, writeRecord } from "../extension/registry.ts";
 
 const boot = "2f044161-4116-47ed-a497-b17599ab18b3";

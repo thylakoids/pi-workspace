@@ -70,7 +70,7 @@ log "workspace: /src staged into /work (node_modules from the image)"
 node --input-type=module -e '
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { runVerifyCommand } from "/work/pi-extension/subagents/workflow/readonly.ts";
+import { runVerifyCommand } from "/work/extension/subagents/workflow/readonly.ts";
 
 const root = mkdtempSync(join(process.env.TMPDIR || "/tmp", "pi-linux-probe-"));
 const scratch = join(root, "scratch");

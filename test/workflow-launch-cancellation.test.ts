@@ -17,17 +17,17 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { WorkflowManager } from "../pi-extension/subagents/workflow/manager.ts";
-import { createWorkflowSubagentService } from "../pi-extension/subagents/wiring.ts";
+import { WorkflowManager } from "../extension/subagents/workflow/manager.ts";
+import { createWorkflowSubagentService } from "../extension/subagents/wiring.ts";
 import {
   SubagentLaunchCancelledError,
   throwIfLaunchCancelled,
-} from "../pi-extension/subagents/index.ts";
+} from "../extension/subagents/index.ts";
 import type {
   WorkflowSubagentCompletion,
   WorkflowSubagentRequest,
   WorkflowSubagentService,
-} from "../pi-extension/subagents/workflow/types.ts";
+} from "../extension/subagents/workflow/types.ts";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,8 @@
 # Pi Workspace：主会话、Side 和子代理的统一设计
 
-状态：共享布局、Side、Agents 已接入正式扩展。下文保留初期设计和验证记录，当前操作以 README 为准。基线：Pi CLI 1.10.0，Node 22.21.1，tmux 3.8，macOS。现有两个仓库仍独立。
+> 历史记录。下文的双仓库布局、事件桥和验证步骤属于合并前的设计。现在 [pi-workspace](../../README.md) 通过[单一入口](../../extension/index.ts)直接传递 `feed` 对象。当前测试见[开发说明](../../README.md#开发)。
+
+研究基线为 Pi CLI 1.10.0、Node 22.21.1、tmux 3.8 和 macOS。
 
 ## 1. 产品边界
 
@@ -36,7 +38,7 @@
 
 [Codex CLI 0.177.1](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/tui/src/keymap.rs) 默认用 Ctrl+/ 切换已有对话，Esc 中断当前生成。任务列表用 Esc 返回，分页浏览用 q 退出。Pi 的 Sessions 列表采用 q 隐藏，避免连续按 Esc 在焦点回到 Main 后中断任务。搜索和改名保留文字输入。右栏保留独立的隐藏按钮，焦点切换不会隐藏或销毁对话。单个 Side 采用显式 /side new，避免带问题的 /side 意外覆盖已有内容。Ctrl+D 沿用 Pi 的空输入框退出习惯，作用范围限当前侧栏；Ctrl+C 先清草稿。Pi 已将 Ctrl+X 用于复制，因此没有引入 Codex 的 Ctrl+X 前缀键。
 
-## 3. 两个包，一个 UI 所有者
+## 3. 原双包设计（合并前）
 
 ~~~text
 pi-session-panel (主进程)                   pi-interactive-subagents (同一主进程)
@@ -48,7 +50,7 @@ pi-session-panel (主进程)                   pi-interactive-subagents (同一�
 
 - UI 包：唯一负责 editor、overlay、鼠标、键盘、Markdown、工具摘要、抽屉、主会话跳转与 Sidebar。它不启动或杀死 worker，不读取 worker 的 stdout 或终端。Side 只复用 Pi SDK 和会话显示组件。
 - 执行包：唯一负责定义/权限、任务启动、事件归一化、状态、持久化、消息与结果投递。手动委派与 workflow 都使用同一任务表和启动器。保留 subagent、subagent_message、subagent_inspect、subagent_interrupt、subagents_list、workflow、ask_question 的对外语义，去掉描述中 pane、Escape 等旧实现细节。保留 /subagent 入口，改为请求右栏展示，不注册第二份命令。保留已有工作流控制入口，右栏不重写调度器。
-- 不新增插件、独立服务或另一个全局 registry。通过 pi.events 暴露一个临时、带版本的进程内接口。原型已实测由两份独立扩展经 pi.events 传递更新。生产连接用 UI 发起 workspace:connect，执行包返回 v1 接口，双方在 session_start 完成后可重试一次，shutdown 注销。不要依赖加载顺序，不把运行对象写进 JSONL。执行包缺失时 Side 和 Sessions 仍可用；无法确定子任务是否活跃时不得破坏性切换。
+- 不新增插件、独立服务或另一个全局 registry。通过 pi.events 暴露一个临时、带版本的进程内接口。原型已实测由两份独立扩展经 pi.events 传递更新。当时由 UI 发起连接，执行包返回 v1 接口，双方在 session_start 完成后可重试一次，shutdown 注销。不要依赖加载顺序，不把运行对象写进 JSONL。执行包缺失时 Side 和 Sessions 仍可用；无法确定子任务是否活跃时不得破坏性切换。
 
 ### 最小接口与归属
 
@@ -111,7 +113,7 @@ uv run --no-project python scripts/workspace/check.py fullscreen
 uv run --no-project python scripts/workspace/check.py regular
 ~~~
 
-要求 PATH 上有 Pi 1.10.0、Node 和 tmux。临时目录、独立 tmux socket、回环模拟 SSE，无外部模型调用。tmux 只作主 TUI 测试载体。请将两个仓库置于同一父目录。探针直接加载两个正式扩展，以 /subagent worker 启动两个 RPC 子进程，另验用户确认与选择、停止、恢复、角色隔离。
+要求 PATH 上有 Pi 1.10.0、Node 和 tmux。临时目录、独立 tmux socket、回环模拟 SSE，无外部模型调用。tmux 只作主 TUI 测试载体。当时两个仓库置于同一父目录，探针直接加载两个正式扩展，以 /subagent worker 启动两个 RPC 子进程，另验用户确认与选择、停止、恢复、角色隔离。
 
 | 检验 | 本轮观察 |
 |---|---|

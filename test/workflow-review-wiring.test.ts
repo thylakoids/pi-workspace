@@ -1,10 +1,10 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkflowSubagentService } from '../pi-extension/subagents/wiring.ts';
-import { __test__ } from '../pi-extension/subagents/index.ts';
+import { createWorkflowSubagentService } from '../extension/subagents/wiring.ts';
+import { __test__ } from '../extension/subagents/index.ts';
 import { deferred } from './helpers/workflow.ts';
 import { existsSync } from 'node:fs';
-import { createVerifyScratch, cleanupVerifyScratch } from '../pi-extension/subagents/workflow/readonly.ts';
+import { createVerifyScratch, cleanupVerifyScratch } from '../extension/subagents/workflow/readonly.ts';
 
 function surfaceFixture() {
   const names: Record<string, { sessionFile: string }> = {};

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { createRowsSource, rowFromRecord } from "../extension/live.ts";
 import { SessionsPanel } from "../extension/panel.ts";
 import { registryDir, writeRecord } from "../extension/registry.ts";

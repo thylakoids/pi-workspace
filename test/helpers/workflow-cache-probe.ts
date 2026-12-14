@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { WorkflowRun } from '../../pi-extension/subagents/workflow/manager.ts';
-import { callKey } from '../../pi-extension/subagents/workflow/journal.ts';
-import type { WorkflowJournalEntry, WorkflowSubagentService } from '../../pi-extension/subagents/workflow/types.ts';
+import { WorkflowRun } from '../../extension/subagents/workflow/manager.ts';
+import { callKey } from '../../extension/subagents/workflow/journal.ts';
+import type { WorkflowJournalEntry, WorkflowSubagentService } from '../../extension/subagents/workflow/types.ts';
 
 type Cached = { value: unknown; entry: WorkflowJournalEntry };
 class CountingCache extends Map<string, Cached> {

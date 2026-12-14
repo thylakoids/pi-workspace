@@ -12,7 +12,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { createWorkflowSubagentService } from "../pi-extension/subagents/wiring.ts";
+import { createWorkflowSubagentService } from "../extension/subagents/wiring.ts";
 import { deferred, fixture, script } from "./helpers/workflow.ts";
 
 /** A production wiring service whose watch() returns scripted stats. */

@@ -187,8 +187,6 @@ try:
         "-i",
         *[k + "=" + v for k, v in env.items()],
         *base,
-        "-e",
-        str(root.parents[2] / "pi-interactive-subagents/pi-extension/subagents/index.ts"),
     )
     tm("set-option", "-s", "extended-keys", "on")
     tm("set-option", "-s", "extended-keys-format", "csi-u")

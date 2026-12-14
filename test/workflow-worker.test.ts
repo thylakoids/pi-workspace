@@ -1,9 +1,9 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './helpers/workflow.ts';
-import { workflowExecution, WORKFLOW_EXECUTION_CONTRACT } from '../pi-extension/subagents/workflow/execution.ts';
-import { createWorkflowSubagentService } from '../pi-extension/subagents/wiring.ts';
-import { __test__ } from '../pi-extension/subagents/index.ts';
+import { workflowExecution, WORKFLOW_EXECUTION_CONTRACT } from '../extension/subagents/workflow/execution.ts';
+import { createWorkflowSubagentService } from '../extension/subagents/wiring.ts';
+import { __test__ } from '../extension/subagents/index.ts';
 
 const source = (body: string, agent?: string) => `export const meta = ${JSON.stringify({ name: 'worker-compat', description: 'compatibility', ...(agent ? { agent } : {}) })}\n${body}`;
 const allow = (f: ReturnType<typeof fixture>, names: string[]) => {

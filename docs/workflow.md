@@ -1,4 +1,6 @@
-# pi workflow：用脚本编排交互式子代理
+# pi-workspace 工作流
+
+[安装插件](../README.md#安装与迁移)后，打开持久化的 Pi 会话。运行工作流需要 Python 3。只想委派一个任务时，可直接[启动子代理](./subagents.md)。
 
 Workflow 是一段 JavaScript 脚本，用确定的控制流（并发、分阶段、传递结果）编排多个子代理；脚本里每一次 `agent()` 都会启动一个真实的交互式子代理——独立的 Pi RPC 进程，和手工 spawn 的子代理完全一样：能看、能发消息、能停。脚本本身跑在 QuickJS 沙箱里，`workflow` 工具立即返回 run id，run 在后台执行，结束时自动把结果送回主会话；过程中随时可以在主窗口打开 `/workflow` 面板观察和干预。
 
@@ -22,7 +24,7 @@ Workflow 是一段 JavaScript 脚本，用确定的控制流（并发、分阶�
 
 1. **保存的脚本**：`<cwd>/.pi/workflows/<name>.js`（项目）或 `~/.pi/agent/workflows/<name>.js`（全局，`$PI_CODING_AGENT_DIR` 可覆盖）。`<name>` 只允许 `[A-Za-z0-9._-]`、1–64 字符；也可以直接给路径（含 `/` 或以 `.js` 结尾）。
 2. **内联脚本**：把源码直接交给 pi。
-3. **随包模板**：`examples/workflows/` 下的脚本。项目或全局同名脚本优先，所以可以直接覆盖内置模板。
+3. **随包模板**：[examples/workflows/](../examples/workflows/) 下的脚本。项目或全局同名脚本优先，所以可以直接覆盖内置模板。
 
 pi 实际发出的工具调用形态如下（便于你读日志或自己指定）：
 
@@ -105,14 +107,14 @@ meta 只能是字面量（单引号、无引号键、尾逗号都接受；不允
 
 子代理看不到本次对话，每个 prompt 都要自包含。
 
-**默认子代理。** `agent()` 没点名时使用普通 `worker`，`meta.agent` 和 `opts.agent` 照常覆盖。workflow 是执行模式，不是专用 agent 定义：运行时保留提问能力及定义中允许的自行委派，仅禁用嵌套 workflow；步骤不依赖用户手动操作，但可通过 ask_question 等待主模型回复；等待期间被拦截的工具不会执行或排队，回复上下文会明确提醒按需重新调用，不能把被拒绝的委派当成已启动的后台任务。完成后自动退出、仅保留父会话 lineage，并将“直接返回步骤结果 / schema 最后调用 structured_output”的约束追加到系统提示。主模型收到问题后用 subagent_message 回复，子代理在同一会话继续；委派结果通知不会误清除待回答问题。等待期间可 Abort，同时关闭派生子窗格；迟到回复不会重新启动已中止步骤，需显式 Focus 或 Resume。并发与 agent 数上限只统计脚本直接发出的 agent() 调用，自行委派的调用属于子代理，不能将直接调用上限当作整棵委派树的上限。旧脚本的 `workflow-subagent` 名称在没有用户同名定义时映射到 worker；用户同名定义保留。旧默认调用的 journal 缓存键也兼容，resume 不会因此重跑已完成步骤。
+**默认子代理。** `agent()` 没点名时使用普通 [worker](../agents/worker.md)，`meta.agent` 和 `opts.agent` 照常覆盖。workflow 是执行模式，不是专用 agent 定义：运行时保留提问能力及定义中允许的自行委派，仅禁用嵌套 workflow；步骤不依赖用户手动操作，但可通过 ask_question 等待主模型回复；等待期间被拦截的工具不会执行或排队，回复上下文会明确提醒按需重新调用，不能把被拒绝的委派当成已启动的后台任务。完成后自动退出、仅保留父会话 lineage，并将“直接返回步骤结果 / schema 最后调用 structured_output”的约束追加到系统提示。主模型收到问题后用 subagent_message 回复，子代理在同一会话继续；委派结果通知不会误清除待回答问题。等待期间可 Abort，同时关闭派生子窗格；迟到回复不会重新启动已中止步骤，需显式 Focus 或 Resume。并发与 agent 数上限只统计脚本直接发出的 agent() 调用，自行委派的调用属于子代理，不能将直接调用上限当作整棵委派树的上限。旧脚本的 `workflow-subagent` 名称在没有用户同名定义时映射到 worker；用户同名定义保留。旧默认调用的 journal 缓存键也兼容，resume 不会因此重跑已完成步骤。
 
 ## 编写指导与渐进披露
 
 模型可见的 workflow 指导分三层，避免把长文档常驻在每次请求里：
 
 1. `workflow` 工具描述保留 opt-in 门槛、形状选择规则、一个完整小范例、契约、错误/恢复语义和规模指导。
-2. 随包提供 `workflow-authoring` skill。工具描述告诉模型在写脚本前加载它；加载后模型读到形状目录和详细参考，只在真正编写 workflow 时付这份上下文成本。
+2. 随包提供 [workflow-authoring](../skills/workflow-authoring/SKILL.md) skill。工具描述告诉模型在写脚本前加载它；加载后模型读到形状目录和详细参考，只在真正编写 workflow 时付这份上下文成本。
 3. skills 或文件读取不可用时，`workflow({ action: 'guide' })` 返回同一份指南、参考和当前运行时声明，保证指导始终可达。
 
 指导不提供“场景 → 固定脚本”的映射表，而是提供可组合骨架和默认约束：
@@ -325,11 +327,11 @@ Workflows
 - **Abort workflow**：仅运行中 run 提供。确认后中止脚本及运行中的 agents，保留完成记录。终态遵循先到先得：已发生的失败不被迟到的 Abort 覆盖，已确认的 Abort 也不被迟到的预算错误覆盖；终态立即写入 snapshot。
 - **Resume workflow**：仅 failed/aborted/interrupted run 提供。确认后重放脚本，复用 completed 调用，其余调用重新执行；不是让原进程从停止的指令继续。
 
-Skip、Abort、Resume 使用同一框内的确认页，默认选中 `Cancel`。确认期间目标已结束时拒绝过期动作并显示原因。message/interrupt 操作不放入面板，用户可在Agents 右栏 中交互。日志、完整用量和返回值仍可通过 status、journal 与 output 文件查看。
+Skip、Abort、Resume 使用同一框内的确认页，默认选中 `Cancel`。确认期间目标已结束时拒绝过期动作并显示原因。在 [Agents 右栏](../README.md#agents)给运行中的步骤发消息或中断任务。日志、完整用量和返回值仍可通过 status、journal 与 output 文件查看。
 
 `/workflow <runId>` 打开的面板只显示这个 run；该 runId 不在本会话、磁盘上也找不到时给出提示，而不是一个空面板。进程重启之前的 run 也能这样打开——面板会从 artifacts 目录读回来，和 `workflow({ action: 'status' })` 看到的一致。
 
-**步骤也是 Pi 子代理。** 名字形如 <workflow名>-<label>，重名自动加序号。仅运行中的步骤可用 subagent_message 对话：
+**步骤也是 Pi 子代理。** 名字形如 `<workflow名>-<label>`，重名自动加序号。仅运行中的步骤可用 `subagent_message` 对话：
 
 ```js
 subagent_message({ name: 'migrate-imports-migrate-src-a-ts', message: '为什么你把 X 也改了？' })
@@ -376,7 +378,7 @@ subagent_message({ name: 'migrate-imports-migrate-src-a-ts', message: '为什么
    ```
 
 3. 结构化结果失败最常见的原因是子代理没调用 `structured_output`（`calls/<callKey>/result.json` 缺失），常见于 prompt 太含糊，或 schema 超出了支持子集。
-4. 想看子代理的完整对话：journal 里每个调用带 `sessionFile` / `sessionId`，指向它自己的 pi 会话；也可以按名字用 `subagent_message` 把它叫回来追问。
+4. 用 Focus 打开 Agents 中的步骤历史，或根据 journal 里的 `sessionFile` / `sessionId` 定位对应会话。已结束的步骤只读。
 5. 修好脚本或输入后：全新 start，或显式 `reuse: 'auto'` 复用同名同参结果，或 resume 那个 runId。
 6. `snapshot.json` 状态是 `running` 但已经没有进程在跑 → `interrupted`，直接 resume。
 
@@ -384,4 +386,4 @@ subagent_message({ name: 'migrate-imports-migrate-src-a-ts', message: '为什么
 
 ## 和 subagent 工具的关系
 
-两者共用同一条执行通道：同样的 RPC 进程、命名表、权限沙箱、状态机、用量统计和工作空间事件。`workflow` 只是把 `agent()` 调用编排成确定性脚本。单个或少量子代理用 `subagent`；成批、分阶段、有可预先写清的依赖结构时用 `workflow`。
+手动委派和工作流步骤共用[子代理运行时](../extension/subagents/)，统一管理 RPC 进程、任务名册、权限和用量。界面通过同一个 `feed` 对象读取任务状态。手动管理少量任务用 `subagent`，需要按明确的依赖关系批量调度时用 `workflow`。

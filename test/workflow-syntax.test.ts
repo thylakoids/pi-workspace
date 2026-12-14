@@ -2,9 +2,9 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseScript } from '../pi-extension/subagents/workflow/script.ts';
-import { validateScript } from '../pi-extension/subagents/workflow/runner.ts';
-import { registerWorkflowExtension } from '../pi-extension/subagents/workflow/index.ts';
+import { parseScript } from '../extension/subagents/workflow/script.ts';
+import { validateScript } from '../extension/subagents/workflow/runner.ts';
+import { registerWorkflowExtension } from '../extension/subagents/workflow/index.ts';
 import { deferred, fixture, script } from './helpers/workflow.ts';
 
 it('QuickJS validation parses unreachable code without executing user code or host calls', async () => {

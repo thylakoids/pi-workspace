@@ -6,9 +6,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, r
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture, script } from './helpers/workflow.ts';
-import { acquireLock, releaseLock } from '../pi-extension/subagents/workflow/journal.ts';
+import { acquireLock, releaseLock } from '../extension/subagents/workflow/journal.ts';
 
-const journalModule = new URL('../pi-extension/subagents/workflow/journal.ts', import.meta.url).href;
+const journalModule = new URL('../extension/subagents/workflow/journal.ts', import.meta.url).href;
 function directory(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'workflow-run-lock-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fixture, script } from './helpers/workflow.ts';
-import extension, { __test__, SubagentLaunchCancelledError } from '../pi-extension/subagents/index.ts';
-import { createWorkflowSubagentService } from '../pi-extension/subagents/wiring.ts';
-import { WORKFLOW_GLOBAL_DECLARATIONS } from '../pi-extension/subagents/workflow/runner.ts';
+import extension, { __test__, SubagentLaunchCancelledError } from '../extension/subagents/index.ts';
+import { createWorkflowSubagentService } from '../extension/subagents/wiring.ts';
+import { WORKFLOW_GLOBAL_DECLARATIONS } from '../extension/subagents/workflow/runner.ts';
 
 it('a cancelled message call cannot steer or reopen a session', async () => {
   const tools = new Map<string, any>();

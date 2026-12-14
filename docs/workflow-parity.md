@@ -1,6 +1,6 @@
 # Claude Code Dynamic Workflow 与本插件 workflow 实现的对照
 
-本文对照两套“脚本编排子代理”的实现：已安装的 Claude Code 2.1.299 二进制里的 Dynamic Workflow（本插件接口按其脚本契约对齐），以及本仓库 `pi-extension/subagents/workflow/` 的实现。结论都可用文末的方法自行复核。
+本文对照两套“脚本编排子代理”的实现：已安装的 Claude Code 2.1.299 二进制里的 Dynamic Workflow（本插件接口按其脚本契约对齐），以及本仓库 [工作流运行时](../extension/subagents/workflow/) 的实现。结论都可用文末的方法自行复核。
 
 ## 1. 调查方法与证据来源
 
@@ -63,7 +63,7 @@ opt-in 的判定条件写得很具体：用户提示里出现 `ultracode`、会�
 
 ## 3. 本插件的实现
 
-代码在 `pi-extension/subagents/workflow/`，通过 `pi-extension/subagents/wiring.ts` 复用交互式子代理的启动/观察通路。
+代码在 `extension/subagents/workflow/`，通过 [wiring.ts](../extension/subagents/wiring.ts) 复用交互式子代理的启动/观察通路。
 
 ### 3.1 脚本执行：worker 里的 QuickJS + prelude
 
@@ -146,7 +146,7 @@ run 落定（completed/failed/aborted）时 `onSettled` 调 `pi.sendMessage({ cu
 
 - **嵌套一层**：`workflow(name, args)` 从项目、全局或随包脚本解析，首次执行保存源副本以便恢复。child 不占 agent 并发槽；其 agent 共享父预算、并发和取消，不会因单槽等待造成死锁。child 再嵌套会报错。
 - **显式重试与逐次上限**：`retries` 默认 0，仅显式 0..5 允许失败后额外尝试；`stallTimeoutMs` 控制单次尝试的活跃时间，不是 token 进展检测。等待提问按独立等待时限处理；Abort/Skip 不重试。重试保留同一 worktree，可能重复副作用；历史尝试计入预算。旧 `timeoutMs` 仍拒绝，避免静默忽略。
-- **预算强制但单位自定**：`PI_WORKFLOW_TOKEN_BUDGET` 超限会让 run 失败。单位是子代理的**未缓存输入 + 输出** token，cacheRead/cacheWrite 单列，不等于货币费用，不是 CC 的输出 token——CC 的预算是「+500k」指令分出来的输出 token 池，本实现没有那个池可共享，于是选了更保守的口径。差异是刻意的，已写进 `docs/workflow.md`。
+- **预算强制但单位自定**：`PI_WORKFLOW_TOKEN_BUDGET` 超限会让 run 失败。单位是子代理的**未缓存输入 + 输出** token，cacheRead/cacheWrite 单列，不等于货币费用，不是 CC 的输出 token——CC 的预算是「+500k」指令分出来的输出 token 池，本实现没有那个池可共享，于是选了更保守的口径。差异是刻意的，已写进[工作流指南](./workflow.md)。
 - **resume 语义与 CC 不同**：本实现按键全局回放，脚本若有文本之外的副作用（写文件、外部状态），回放的等价性与 CC 的“前缀”模型不同。这是刻意的取舍（按键回放才能跨进程 resume），已文档化；键里现在包含 model/effort 与出现次序。
 - **无用量限额暂停**：CC 在 rate limit 时暂停工作流、限额恢复后重跑等待中的 agent；本实现下这是一次普通失败（子代理内部的自动重试不受影响）。**在 pi 里做不到**：`WorkflowSubagentCompletion` 只暴露 exitCode/summary/error/usage，没有限额信号，得先把信号从子会话里传出来。
 - **内置模板与运行前审批**：CC 有特殊内置 `deep-research` 和展示阶段/权限的运行前对话框；本实现有六个普通、可覆盖的随包脚本，没有独立的内置执行特权或启动前审批。模板使用既有 agent allowlist 与子代理权限模型，`deep-research` 还要求所选 agent 具备搜索和抓取能力。

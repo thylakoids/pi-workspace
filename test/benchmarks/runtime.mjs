@@ -7,8 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
 const root = resolve(import.meta.dirname, '../..');
-const { getLeafId, summarizeSession } = await import(pathToFileURL(join(root, 'pi-extension/subagents/session.ts')));
-const { WorkflowPanel } = await import(pathToFileURL(join(root, 'pi-extension/subagents/workflow/ui.ts')));
+const { getLeafId, summarizeSession } = await import(pathToFileURL(join(root, 'extension/subagents/session.ts')));
+const { WorkflowPanel } = await import(pathToFileURL(join(root, 'extension/subagents/workflow/ui.ts')));
 const dir = mkdtempSync(join(tmpdir(), 'pi-runtime-benchmark-'));
 const measure = (work) => {
   global.gc?.();

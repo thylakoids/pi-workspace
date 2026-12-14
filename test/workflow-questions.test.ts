@@ -1,6 +1,6 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import childExtension from '../pi-extension/subagents/subagent-done.ts';
+import childExtension from '../extension/subagents/subagent-done.ts';
 
 it('question waits across delegated notifications and releases only on input or matched failure', async t => {
   const before = process.env.PI_SUBAGENT_SESSION;

@@ -27,7 +27,7 @@ import { Value } from "typebox/value";
 import structuredOutputExtension, {
   workflowResultSchema,
   type JsonSchema,
-} from "../pi-extension/subagents/workflow/structured-output.ts";
+} from "../extension/subagents/workflow/structured-output.ts";
 
 const rootWithMeta = {
   type: "object",

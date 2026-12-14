@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { ChatLine } from "./types.ts";
 import {
   createAgentSession, createExtensionRuntime, getAgentDir, ModelRuntime, SessionManager, SettingsManager,
   type AgentSession, type AgentSessionEvent, type ExtensionContext, type ResourceLoader, type SessionEntry,
@@ -69,8 +70,6 @@ async function createSide(ctx: ExtensionContext, tools: string[], snapshot?: Ses
   });
   return session;
 }
-
-export interface ChatLine { kind: "user" | "assistant" | "tool" | "error"; text: string }
 
 /** One ephemeral thread per workspace. Hiding a view does not dispose its session. */
 export class SideThread {

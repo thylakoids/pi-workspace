@@ -1,20 +1,25 @@
-# pi-session-panel
+# pi-workspace
 
-一个统一页面，用来管理这台机器上所有正在运行和历史 pi 会话。
+在一个 Pi 工作空间里切换会话、从 Main 分支侧聊、委派子代理和查看工作流。单个工作空间无需 tmux。跨窗口切换和并行恢复会话需要同一个 tmux server。
 
-## 安装
+## 安装与迁移
+
+使用 Node.js 22.19+，确保 `pi` 在 PATH 中（Pi 1.10.0 或兼容版本）。工作流需要 Python 3，模型通过 codemode 调用 `workflow` 工具。
+
+**从旧版迁移**
+
+1. 等所有工作空间空闲，确认子代理和工作流已结束、结果已送达。Side 和草稿只在内存中，退出或 `/reload` 前先保存需要的内容。
+2. 用 `pi list` 核对来源，按原来源用 `pi remove <source>` 分别移除已安装的 `pi-session-panel` 和 `pi-interactive-subagents`。项目级安装加 `--local`。清除手动配置的旧扩展路径，避免重复注册。
+
+**安装**
+
+执行以下命令，然后重新启动 Pi。
 
 ```bash
-pi install git:github.com/thylakoids/pi-session-panel
+pi install git:github.com/thylakoids/pi-workspace
 ```
 
-装上之后每次开 pi 都自动加载，不需要任何参数。
-
-**本机开发时**装本地路径更省事，改完代码下次开 pi 就生效：
-
-```bash
-pi install ~/Agent/pi-session-panel
-```
+本地开发时，先在仓库根目录运行 `npm ci`，再用 `pi install /path/to/pi-workspace` 安装。两种来源选一个即可。配置、注册表和缓存仍在 `~/.pi/agent/session-panel/`，无需搬迁。
 
 ## 工作空间
 
@@ -25,7 +30,8 @@ pi install ~/Agent/pi-session-panel
 | 打开 Side | `/side` 继续原对话，`/side 问题` 直接追问 |
 | 从当前 Main 重新分支 | `/side new [问题]` |
 | 丢弃 Side | `/side clear`，有内容时先确认 |
-| 打开 Agents | `/subagent` 看任务，`/subagent worker 任务` 启动并查看 |
+| 打开 [Agents](./docs/subagents.md) | `/subagent` 看任务，`/subagent worker 任务` 启动并查看 |
+| 查看[工作流](./docs/workflow.md) | `/workflow` 打开任务树，`/workflow <runId>` 查看指定运行 |
 | 在 Main 和已展开的右栏间切焦点 | `Ctrl+/` 或点击对话，两边草稿保留 |
 | 隐藏右栏 | 点击右上角 ›，或在空编辑框按 `Ctrl+D`。Agents 列表也能按 `q` |
 
@@ -50,10 +56,10 @@ Side 继承首次提问时的工作目录、模型和推理强度。只使用 Ma
 
 有子代理运行时，Main 输入框上方显示 Subagents，每个活动任务一行，包含耗时、名称、工具或等待状态。全屏模式下，单击任务行直接进入右栏对应任务的详情，单击标题或底边打开 Agents 列表。需要你回答时显示 `? Waiting for you`，也可用 `/subagent` 查看并回答。高度不足时优先显示等待中的任务，最多显示六行。任务结束后对应行消失，历史保留在 Agents。
 
-配合 [pi-interactive-subagents](https://github.com/thylakoids/pi-interactive-subagents) 的 RPC 版本使用。未安装时仍可使用 Sessions 和 Side。单个工作空间不需要 tmux。
+每个子代理通过独立的 Pi RPC 进程运行。普通任务完成后，结果自动送回父会话。工作流步骤由调度器收集结果。详见[子代理操作与权限](./docs/subagents.md)和[工作流指南](./docs/workflow.md)。
 
 - 在列表或空编辑框按 Tab 或点击标题切换 Side / Agents。↑↓ 选择任务，Enter 打开详情，Shift+Tab 返回列表。每个任务单独保留草稿，模型委派不抢焦点。切换任务无需等待上一个任务读完历史或发送完消息。
-- 运行中发消息可以追加指令，任务结束后发送新消息可恢复同一会话。旧原生 CLI 历史只读。列表连按 x 或详情空编辑框连按 Ctrl+C 中断选中任务，Esc 取消确认。列表滚动后，选中行在屏外时首次操作只定位。
+- 运行中发消息可以追加指令，普通任务结束后发送新消息可恢复同一会话。已结束的工作流步骤和旧原生 CLI 历史只读。列表连按 x 或详情空编辑框连按 Ctrl+C 中断选中任务，Esc 取消确认。列表滚动后，选中行在屏外时首次操作只定位。
 - 任务显示 ? 时按 Enter 查看问题。↑↓ 选择，Enter 提交，确认默认选中拒绝。Esc 暂不处理，Ctrl+C 在无草稿时取消这次请求。Ctrl+D 隐藏时不会代答。
 
 ## 配置
@@ -149,23 +155,36 @@ Idle 退出支持 macOS 和 Linux：更新后的目标 Pi 登记私有本地 soc
 
 左栏聚焦时每 250ms、后台每秒刷新一次注册表，窄屏隐藏时暂停。动画独立每 50ms 检查一次，退出、改名、删除和扫描完成后立即刷新内存快照。列表移动、搜索输入和绘制只读快照，版本不变时不读取磁盘、不遍历历史列表。Working 行共用两秒一周期的余弦 spinner，仅可见的 Working 行驱动动画；帮助页停止跟随后台时钟重绘；行内改名期间，列表中可见的 Working 行继续刷新。
 
-性能基准已于 2026-11-13 重跑，使用同一脚本对比 `57c9d8c` 与当前实现。测量只覆盖面板计算和本地注册表路径，不代表终端或模型延迟。完整结果、统计口径和复现方法见 [性能验证](./docs/performance.md)。
+合并前的面板基准于 2026-11-13 使用同一脚本对比了 `57c9d8c` 与当时的实现。测量只覆盖面板计算和本地注册表路径，不代表终端或模型延迟。完整结果、统计口径和复现方法见 [性能验证](./docs/performance.md)。
 
 历史扫描使用异步目录枚举和文件 stat，增量复用未变化的文件；正文解析仍交给 Pi 的公开 API。扫描期间的退出、改名和删除不会被旧结果覆盖；缓存同步这些修改。自定义 --session-dir 使用独立缓存，退出或 reload 取消未完成的扫描。
 
 ## 开发
 
+插件的唯一入口是 [extension/index.ts](./extension/index.ts)。界面在 [extension/](./extension/)，子代理和工作流运行时在 [extension/subagents/](./extension/subagents/)。入口直接把运行时的 `feed` 对象传给界面，Main 状态栏和 Agents 右栏共享任务状态。
+
+[worker 定义](./agents/worker.md)、[工作流示例](./examples/workflows/)和 [workflow-authoring 技能](./skills/workflow-authoring/SKILL.md)随包提供。
+
+在仓库根目录运行 `npm ci` 后，按需选择检查。
+
+| 命令 | 用途 |
+|---|---|
+| `npm test` | 会话面板、子代理和工作流的默认测试 |
+| `npm run typecheck` | TypeScript 类型检查 |
+| `npm run test:integration` | 真实 Pi RPC 进程和本地模拟模型，使用临时目录 |
+| `npm run test:package-install` | 打包、联网安装和离线重装验证 |
+| `npm run benchmark` | 会话面板性能基准 |
+| `npm run test:coverage` | 生产代码覆盖率 |
+
+[子代理与工作流测试](./docs/workflow-testing.md)还包括变异测试、运行时基准和 Linux 脚本。另见[合并前的面板测试记录](./docs/testing.md)。
+
+### 可选的界面验证
+
+以下脚本使用独立的 tmux 服务和临时 Pi 环境。`check.py` 用本地模拟服务验证 Main、Side 与子代理的并发、交互和结果回传。`live-order.py` 验证跨窗口排序、焦点和 Closed 会话恢复。两者都不调用外部模型。
+
 ```bash
-npm test
-npm run test:coverage
-npm run benchmark
-```
-
-运行测试覆盖列表、搜索、改名、删除确认和会话动作。覆盖率只统计生产源码，采用同进程串行汇总；测试精简依据和前后结果见 [测试审查记录](./docs/testing.md)。
-
-用临时 tmux 服务和多个离线 Pi 验证跨窗口排序、鼠标和键盘焦点，以及 Closed 会话的原地和并行恢复。测试不调用模型。
-
-```bash
+uv run --no-project python scripts/workspace/check.py fullscreen
+uv run --no-project python scripts/workspace/check.py regular
 uv run --no-project python scripts/workspace/live-order.py fullscreen
 uv run --no-project python scripts/workspace/live-order.py regular
 ```
@@ -201,3 +220,10 @@ PI_PANEL_NAMING_LIVE=1 node --test test/rename-live.test.ts
 - [docs/adr/0010](./docs/adr/0010-closed-hides-subagent-sessions.md) — closed 不显示 subagent 会话
 - [docs/adr/0011](./docs/adr/0011-closed-index-cached-on-disk.md) — closed 索引缓存到磁盘
 - [docs/adr/0012](./docs/adr/0012-frame-key-covers-every-visible-state.md) — 每一帧先算完整再取 key
+- [docs/adr/0013](./docs/adr/0013-verify-process-identity-before-exit.md) — 退出前校验进程身份
+
+## 来源与许可
+
+本仓库保留了 [pi-session-panel](https://github.com/thylakoids/pi-session-panel) 和 [pi-interactive-subagents](https://github.com/thylakoids/pi-interactive-subagents) 的 Git 历史。子代理部分沿用 [Amos Blomqvist 的分支](https://github.com/amosblomqvist/pi-interactive-subagents)，上游 [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents) 提供了子代理架构、多终端复用器支持和状态组件，任务监管设计受 [RepoPrompt](https://repoprompt.com/) 启发。
+
+[MIT 许可证](./LICENSE) · Copyright (c) 2026 HazAT

@@ -1,6 +1,6 @@
-# pi-session-panel
+# pi-workspace
 
-一个统一页面，用来管理这台机器上所有正在运行和历史 pi 会话。
+[Sessions 面板](./README.md#三个分区)中的会话与状态。
 
 ## Language
 

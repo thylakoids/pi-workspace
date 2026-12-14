@@ -1,4 +1,6 @@
-# 性能验证
+# 会话面板性能验证
+
+以下数据来自合并前的会话面板，表中的“当前”指测量时的版本。当前插件的基准命令见[开发说明](../README.md#开发)。
 
 测量日期：2026-11-13。环境：Apple M4 Pro，macOS arm64，Node v22.21.1。对比基线为 `57c9d8c`，即空会话清理和列表内删除确认已提交、剩余优化尚未提交的版本。两边使用同一份 `scripts/benchmark.ts`。
 
@@ -57,4 +59,4 @@ npm run benchmark
 node --experimental-strip-types scripts/benchmark.ts /path/to/baseline-checkout
 ```
 
-基线目录需有可用的依赖。测试和覆盖率结果见 [测试与验证](testing.md)。
+基线目录需有可用的依赖。同期测试和覆盖率结果见[会话面板测试记录](./testing.md)。

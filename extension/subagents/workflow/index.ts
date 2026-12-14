@@ -215,6 +215,7 @@ export function registerWorkflowExtension(pi: ExtensionAPI, options: WorkflowExt
 
   pi.registerTool({
     name: "workflow",
+    exposure: "codemode",
     label: "Workflow",
     description: buildWorkflowDescription(size),
     promptSnippet:

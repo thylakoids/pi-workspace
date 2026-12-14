@@ -4,7 +4,7 @@ import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
-import { RpcWorker, type Row } from '../pi-extension/subagents/rpc.ts';
+import { RpcWorker, type Row } from '../extension/subagents/rpc.ts';
 
 function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] });

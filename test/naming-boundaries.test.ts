@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import extension from "../extension/index.ts";
+import extension from "../extension/ui.ts";
 import { cleanTitle } from "../extension/naming.ts";
 import { readRegistry, registryDir } from "../extension/registry.ts";
 

@@ -6,7 +6,7 @@ import { once, EventEmitter } from 'node:events';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import extension from '../../pi-extension/subagents/index.ts';
+import extension from '../../extension/subagents/index.ts';
 
 test('RPC worker streams, steers, settles, resumes and stops without a terminal', { timeout: 45000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'rpc-worker-'));
@@ -63,13 +63,11 @@ test('RPC worker streams, steers, settles, resumes and stops without a terminal'
   const ctx = { cwd: dir, model: { provider: 'localtest', id: 'test' }, sessionManager: {
     getSessionFile: () => join(dir,'parent.jsonl'), getSessionId: () => 'parent', getSessionDir: () => dir,
   }, ui: { notify: (msg:string) => assert.fail(msg) } };
-  let feed: any;
-  events.on('workspace:ready', f => feed = f);
-  extension({ events: { on: (k, f) => { events.on(k, f); return () => events.off(k,f); }, emit: events.emit.bind(events) },
+  const feed = extension({
     on: events.on.bind(events), getThinkingLevel: () => 'medium', registerTool(tool) { tools.set(tool.name, tool); },
     registerCommand(k,v) { commands.set(k,v); }, registerShortcut(){}, registerMessageRenderer(){},
     sendMessage(m) { results.push(m); events.emit('change'); },
-  } as any);
+  } as any)!;
   events.emit('session_start', {}, ctx);
   feed.subscribe(() => events.emit('change'));
   const row = () => feed.snapshot().rows.at(-1);

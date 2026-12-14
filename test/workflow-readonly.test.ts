@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { closeSync, constants, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 
-import { READONLY_EXECUTION_CONTRACT, workflowExecution } from '../pi-extension/subagents/workflow/execution.ts';
+import { READONLY_EXECUTION_CONTRACT, workflowExecution } from '../extension/subagents/workflow/execution.ts';
 import {
   DEFAULT_VERIFY_OUTPUT_BYTES,
   DEFAULT_VERIFY_TIMEOUT_MS,
@@ -37,7 +37,7 @@ import {
   runVerifyCommand,
   sandboxProfile,
   verifyToolEnabled,
-} from '../pi-extension/subagents/workflow/readonly.ts';
+} from '../extension/subagents/workflow/readonly.ts';
 import {
   findProcessesWithScratch,
   killProcessGroup,
@@ -501,7 +501,7 @@ it('abort racing a timeout records one reason and leaves no late kill armed', { 
 
 it('kills its process group when the owning pi process is SIGKILLed', { skip: skipProbe }, async () => {
   const fixture = scratchFixture();
-  const readonlyModule = join(fileURLToPath(new URL('..', import.meta.url)), 'pi-extension', 'subagents', 'workflow', 'readonly.ts');
+  const readonlyModule = join(fileURLToPath(new URL('..', import.meta.url)), 'extension', 'subagents', 'workflow', 'readonly.ts');
   const childScript = join(fixture.root, 'owner.mjs');
   // The command reports its own pid (a namespace pid under bwrap) into its own
   // scratch directory; the helper maps it back to a host pid.

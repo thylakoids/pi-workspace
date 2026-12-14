@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import * as subagentsModule from "../pi-extension/subagents/index.ts";
+import * as subagentsModule from "../extension/subagents/index.ts";
 
 import {
   getLeafId,
@@ -22,7 +22,7 @@ import {
   type SubagentLoadout,
   seedSubagentSessionFile,
   summarizeSession,
-} from "../pi-extension/subagents/session.ts";
+} from "../extension/subagents/session.ts";
 
 
 // --- Helpers ---

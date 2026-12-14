@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { WorkflowManager } from '../pi-extension/subagents/workflow/manager.ts';
+import { WorkflowManager } from '../extension/subagents/workflow/manager.ts';
 import { deferred, fixture, script } from './helpers/workflow.ts';
 
 it('resume reaps a verified dead owner before allowing replacement work', async t => {
@@ -13,7 +13,7 @@ it('resume reaps a verified dead owner before allowing replacement work', async 
   });
   const run = await f.manager.start({ source: script('return "initial";'), args: {} });
   await run.execute();
-  const module = new URL('../pi-extension/subagents/workflow/journal.ts', import.meta.url).href;
+  const module = new URL('../extension/subagents/workflow/journal.ts', import.meta.url).href;
   const child = spawn(process.execPath, ['--input-type=module', '-e', `
     import {acquireLock} from ${JSON.stringify(module)};
     process.send(await acquireLock(${JSON.stringify(run.runDir)}, 'old-owner'));
