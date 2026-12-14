@@ -69,6 +69,13 @@ export function parseSearch(query: string): ParsedSearch {
   return { mode: "tokens", tokens, regex: null };
 }
 
+/** Mark contiguous terms in visible labels only. Fuzzy ranking still uses the full index. */
+export function labelPattern(parsed: ParsedSearch): RegExp | null {
+  if (parsed.mode === "regex") return parsed.regex;
+  const terms = parsed.tokens.map(token => token.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return terms.length ? new RegExp(terms.sort((a, b) => b.length - a.length).join("|"), "giu") : null;
+}
+
 /** Whether one haystack matches, and how well (lower is better). */
 export function matchSearch(text: string, parsed: ParsedSearch): { matches: boolean; score: number } {
   if (parsed.mode === "regex") {

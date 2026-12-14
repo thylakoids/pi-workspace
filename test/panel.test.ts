@@ -75,7 +75,9 @@ test("search and rename keep their input and frame within narrow widths", async 
   for (const width of [24, 32, 40]) {
     const lines = instance.render(theme, width, 12);
     assertWidths(lines, width);
-    assert.ok(lines.some((line) => line.includes("❯")), "search input remains visible");
+    assert.match(lines[1]!, /\/ 滑/, "the search field remains above the divider");
+    assert.match(lines[0]!, /All +1\/1/);
+    assert.match(lines.at(-2)!, /↵ open.*esc back/);
   }
   await instance.handleInput("\x1b");
   await instance.handleInput("r");
@@ -425,7 +427,7 @@ test("R rescans and / searches", async () => {
   await instance.handleInput("x");
   instance.render(theme, 100, 20);
   // The search box must show the query.
-  assert.ok(instance.render(theme, 100, 20).some((l) => l.includes("❯ x")));
+  assert.ok(instance.render(theme, 100, 20).some((l) => l.includes("/ x")));
 });
 
 test("search shows its caret and keeps empty results editable", async () => {
@@ -434,7 +436,7 @@ test("search shows its caret and keeps empty results editable", async () => {
   await instance.handleInput("a");
   await instance.handleInput("b");
   await instance.handleInput("\x1b[D");
-  assert.ok(instance.render(theme, 60, 12).join("\n").includes(`❯ a${CURSOR_MARKER}${renderFakeCursor("b")}`), "search caret highlights b");
+  assert.ok(instance.render(theme, 60, 12).join("\n").includes(`/ a${CURSOR_MARKER}${renderFakeCursor("b")}`), "search caret highlights b");
   await instance.handleInput("\x1b");
   assert.match(instance.render(theme, 60, 12).join("\n"), /Sessions/, "Escape leaves search");
   await instance.handleInput("/");
@@ -444,6 +446,93 @@ test("search shows its caret and keeps empty results editable", async () => {
   await instance.handleInput("\x1b");
   assert.match(instance.render(theme, 60, 12).join("\n"), /Sessions/);
   assert.deepEqual(calls, [], "Escape clears the filter without closing the panel");
+});
+
+test("search uses the tab row, counts only in-scope results and preserves pointer positions", async () => {
+  const rows = [
+    row({ name: "Pi One", current: true }),
+    row({ key: "second", name: "Pi Two" }),
+    row({ key: "third", state: "closed", name: "Pi Three" }),
+  ];
+  const { instance, calls } = panel(() => rows);
+  const render = () => instance.render(theme, 46, 16);
+  await instance.handleInput("\t");
+  const before = render();
+  await instance.handleInput("/");
+  const blank = render();
+  assert.match(blank[0]!, /Search sessions +Live +1\/2/);
+  assert.doesNotMatch(blank[1]!, /Closed/);
+  assert.equal(blank.findIndex(l => l.includes("Pi One")), before.findIndex(l => l.includes("Pi One")));
+  await instance.handleInput("pi");
+  await instance.handleInput("\x1b[B");
+  const frame = render();
+  assert.match(frame[0]!, /Live +2\/2/);
+  assert.match(frame[1]!, /\/ pi/);
+  await instance.pointer(5, 1);
+  assert.equal(instance.position().filter, 1);
+  assert.deepEqual(calls, []);
+  instance.setFocused(false);
+  assert.ok(!render().join("").includes(CURSOR_MARKER));
+  instance.setFocused(true);
+  assert.ok(render()[1]!.includes(CURSOR_MARKER));
+  await instance.pointer(6, frame.findIndex(line => line.includes("Pi Two")) + 1);
+  assert.deepEqual(calls, ["focus"]);
+  assert.match(render()[0]!, /pi/);
+  await instance.handleInput("\x1b");
+  assert.equal(instance.selectedKey(), "live:1");
+  assert.equal(instance.position().filter, 1);
+});
+
+test("empty search, invalid regex and no matches leave a useful exit at narrow widths", async () => {
+  const { instance } = panel(() => [row({ name: "Pi" })]);
+  const render = () => instance.render(theme, 24, 10);
+  await instance.handleInput("/");
+  assert.match(render()[1]!, /Type to search/);
+  await instance.handleInput("re:[");
+  assert.match(render()[3]!, /Invalid regex/);
+  await instance.handleInput("\x15");
+  await instance.handleInput("nothing");
+  const lines = render();
+  assertWidths(lines, 24);
+  assert.match(lines[3]!, /No session matches/);
+  assert.match(lines.at(-2)!, /esc back/);
+  assert.doesNotMatch(lines.at(-2)!, /pick|open/);
+});
+
+test("search marks visible terms without leaking indexed messages or changing label widths", async () => {
+  const rows = [
+    row({ name: "C++ 滑点", cwd: "/tmp/Quant" }),
+    row({ key: "history", name: "Other", state: "closed", searchText: "private C++ 滑点 quant" }),
+  ];
+  const { instance } = panel(() => rows);
+  const marked = { ...theme, underline: (s: string) => "\x1b[4m" + s + "\x1b[24m" };
+  await instance.handleInput("/");
+  await instance.handleInput('c++ "滑点" quant');
+  for (const width of [24, 46, 57, 90]) {
+    const lines = instance.render(marked, width, 16);
+    assertWidths(lines, width);
+    const results = lines.slice(3).join("\n");
+    for (const term of ["C++", "滑点", "Quant"]) assert.ok(results.includes(marked.underline(term)));
+    assert.doesNotMatch(results, /private/);
+  }
+  await instance.handleInput("\x15");
+  await instance.handleInput("re:滑.");
+  assert.ok(instance.render(marked, 46, 16).slice(3).join("").includes(marked.underline("滑点")));
+});
+
+test("search distinguishes matches in another scope and scrolls long pasted text", async () => {
+  const { instance } = panel(() => [row({ state: "closed", name: "研究" })]);
+  await instance.handleInput("\t");
+  await instance.handleInput("/");
+  await instance.handleInput("研究");
+  const render = () => instance.render(theme, 24, 12);
+  assert.match(render().join("\n"), /1 in Closed/);
+  await instance.handleInput("\x1b[200~多因子研究回测报告与交易滑点\x1b[201~");
+  const lines = render();
+  assertWidths(lines, 24);
+  assert.ok(lines[1]!.includes("滑点" + CURSOR_MARKER));
+  await instance.handleInput("\x1b");
+  assert.match(render().join("\n"), /No live sessions/);
 });
 
 test("search matches the way pi -r does: fuzzy tokens, quoted phrases, re:", () => {

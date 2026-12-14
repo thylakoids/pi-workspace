@@ -177,6 +177,18 @@ try:
         wait(lambda: "tab filter" in screen(pane))
         tm("send-keys", "-t", pane, "Right")
         wait(lambda: "← sessions" in screen(pane))
+    # The search field replaces the tabs without moving rows or stealing Main's cursor.
+    p = panes["Alpha"]
+    tm("send-keys", "-t", p, "Left", "/", "re:^[")
+    wait(lambda: "Invalid regex" in screen(p) and "esc back" in screen(p))
+    tm("send-keys", "-t", p, "C-u", "re:Charlie|Bravo")
+    wait(lambda: "All  1/2" in screen(p) and "❯ ○ Charlie" in screen(p))
+    tm("send-keys", "-t", p, "Down")
+    wait(lambda: "All  2/2" in screen(p) and "❯ ○ Bravo" in screen(p))
+    tm("send-keys", "-t", p, "Escape")
+    wait(lambda: "tab filter" in screen(p) and "❯ ● Alpha" in screen(p))
+    tm("send-keys", "-t", p, "Right")
+    print("PASS search scope, result navigation and cancel", mode)
     expected = ["Charlie", "Bravo", "Alpha"]
     jump("Alpha", "Bravo", from_main=True)
     assert order(panes["Bravo"]) == expected
