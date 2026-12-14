@@ -1,4 +1,6 @@
 node_modules/
-package-lock.json
-*.log
+config.json
 .DS_Store
+.memory/AGENTS.md
+*.log
+.ruff_cache/
