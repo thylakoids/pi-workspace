@@ -214,7 +214,20 @@ try:
     assert "keep-draft" in screen(p)
     print("PASS parallel Closed resume with original Main draft intact", mode)
 finally:
+    # Pi can still be writing its terminal-loss report after tmux itself has exited.
+    processes = subprocess.run(
+        [*cmd, "list-panes", "-a", "-F", "#{pane_pid}"], env=env, capture_output=True, text=True
+    ).stdout.split()
     subprocess.run([*cmd, "kill-server"], env=env, check=False)
     if "client" in globals():
         client.wait(timeout=3)
+
+    def exited(pid):
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    wait(lambda: all(exited(pid) for pid in processes))
     workspace.cleanup()
