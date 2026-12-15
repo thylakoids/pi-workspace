@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { readRecord, type RegistryRecord } from "./registry.ts";
@@ -24,11 +24,23 @@ export async function withResumeLock(dir: string, file: string, action: () => Pr
   try { await action(); } finally { unlinkSync(lock); }
 }
 
+/** Bun bundles carry a virtual argv[1]; it is not a CLI argument on relaunch. */
+export function workspaceLauncher(executable: string, entry: string | undefined, bun: boolean,
+  exists: (path: string) => boolean = existsSync): string[] {
+  if (exists(executable)) {
+    if (entry === executable || (bun && entry && /(?:^|[\\/])(?:\$bunfs|~BUN)[\\/]/i.test(entry))) return [executable];
+    if (entry && exists(entry)) return [executable, entry];
+  }
+  // The original entry can disappear during an install/update while Pi is running.
+  return ["pi"];
+}
+
 /** Never replay prompts, credentials, --approve or arbitrary CLI arguments. */
 function launchArgs(agentDir: string, file: string, sessionDir?: string): string[] {
   const flags = ["--offline", "-ns", "--no-skills", "-np", "--no-prompt-templates", "-nc", "--no-context-files",
     "-nt", "--no-tools", "-nbt", "--no-builtin-tools", "--no-mcp", "--no-themes"];
-  const args = [process.execPath, process.argv[1]!, "--agent-dir", agentDir, ...flags.filter(f => process.argv.includes(f))];
+  const args = [...workspaceLauncher(process.execPath, process.argv[1], Boolean(process.versions.bun)),
+    "--agent-dir", agentDir, ...flags.filter(f => process.argv.includes(f))];
   for (const [index, flag] of process.argv.entries()) {
     if (["--tools", "-t", "--exclude-tools", "-xt"].includes(flag)) {
       const value = process.argv[index + 1];
@@ -52,7 +64,9 @@ export async function parallelWorkspace(options: {
   const name = "pi-" + randomUUID().slice(0, 12);
   const [width, height] = run(["display-message", "-p", "-t", source, "#{window_width} #{window_height}"]).trim().split(" ");
   const [pane, pidText] = run(["new-session", "-d", "-P", "-F", "#{pane_id} #{pane_pid}", "-s", name,
-    "-x", width!, "-y", height!, "-c", row.cwd, ...launchArgs(options.agentDir, row.sessionFile!, options.sessionDir)])
+    "-x", width!, "-y", height!, "-c", row.cwd,
+    ...(process.env.PATH ? ["-e", "PATH=" + process.env.PATH] : []), ...launchArgs(options.agentDir, row.sessionFile!, options.sessionDir),
+    ";", "set-option", "-w", "-t", name + ":", "remain-on-exit", "on"])
     .trim().split(" ");
   if (!pane || !/^%\d+$/.test(pane) || !/^\d+$/.test(pidText ?? "")) throw new Error("Cannot identify new workspace.");
   const pid = Number(pidText);
@@ -65,12 +79,16 @@ export async function parallelWorkspace(options: {
     signal.throwIfAborted();
     const record = readRecord(registry, pid);
     if (record?.exitControl && record.pane === pane && record.sessionFile === row.sessionFile) {
-      run(["set-option", "-pu", "-t", pane, "@pi_panel_pending"]);
+      run(["set-option", "-pu", "-t", pane, "@pi_panel_pending", ";",
+        "set-option", "-wu", "-t", pane, "remain-on-exit"]);
       await presentWorkspace(source, client, record, options.view, run, signal);
       return;
     }
-    if (run(["display-message", "-p", "-t", pane, "#{pane_pid}:#{pane_dead}"]).trim() !== pid + ":0") {
-      throw new Error("Workspace failed to start. Original session unchanged.");
+    const [observedPid, dead, status] = run(["display-message", "-p", "-t", pane,
+      "#{pane_pid}:#{pane_dead}:#{pane_dead_status}"]).trim().split(":");
+    if (observedPid !== String(pid) || dead !== "0") {
+      const exit = /^\d+$/.test(status ?? "") ? " (exit " + status + ")" : "";
+      throw new Error("Workspace " + name + " failed to start" + exit + ". Original session unchanged.");
     }
     await pause(120, undefined, { signal });
   }

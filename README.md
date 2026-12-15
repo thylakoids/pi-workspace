@@ -189,7 +189,11 @@ uv run --no-project python scripts/workspace/check.py fullscreen
 uv run --no-project python scripts/workspace/check.py regular
 uv run --no-project python scripts/workspace/live-order.py fullscreen
 uv run --no-project python scripts/workspace/live-order.py regular
+uv run --no-project python scripts/workspace/check.py fullscreen busy-resume
+uv run --no-project python scripts/workspace/check.py fullscreen stale-launcher
 ```
+
+并行恢复启动失败时，不会切走当前客户端。错误会给出新建的 tmux 会话名；可用 `tmux capture-pane -p -S - -t <会话名>:` 查看退出前的输出。新窗格注册成功后恢复 tmux 的默认退出行为。
 
 真实退出端到端测试（默认跳过，不调用模型）：
 

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createExitControl, requestPresent } from "../extension/exit-control.ts";
-import { checkPendingLaunch, parallelWorkspace, returnToSource, withResumeLock } from "../extension/workspace.ts";
+import { checkPendingLaunch, parallelWorkspace, returnToSource, withResumeLock, workspaceLauncher } from "../extension/workspace.ts";
 import { currentClient, focusTmuxPane } from "../extension/tmux-focus.ts";
 
 function fixture(t: TestContext) {
@@ -65,10 +65,20 @@ test("a dead launch never switches client or kills anything", async t => {
       if (args[0] === "list-clients") return "%1|11|client-a";
       if (args[0] === "new-session") return "%2 123";
       if (args[0] === "set-option") return "";
-      if (args.includes("%2")) return "123:1";
+      if (args.includes("%2")) return "123:1:1";
       return args.at(-1)?.includes("window_width") ? "140 40" : "$0|1|0|0|0";
     },
-  }), /failed to start/);
+  }), /Workspace pi-[\w-]+ failed to start \(exit 1\)\. Original session unchanged/);
   assert.ok(commands.includes("new-session"));
   assert.ok(!commands.some(name => /switch|kill|swap/.test(name)));
+});
+
+test("parallel resume distinguishes script installations, bundled executables, and removed launchers", () => {
+  const exists = (path: string) => ["/bin/node", "/bin/bun", "/bin/pi", "/package/dist/cli.js"].includes(path);
+  assert.deepEqual(workspaceLauncher("/bin/node", "/package/dist/cli.js", false, exists), ["/bin/node", "/package/dist/cli.js"]);
+  assert.deepEqual(workspaceLauncher("/bin/bun", "/package/dist/cli.js", true, exists), ["/bin/bun", "/package/dist/cli.js"]);
+  assert.deepEqual(workspaceLauncher("/bin/pi", "/$bunfs/root/pi", true, exists), ["/bin/pi"]);
+  assert.deepEqual(workspaceLauncher("/bin/pi", "B:\\~BUN\\root\\pi", true, exists), ["/bin/pi"]);
+  assert.deepEqual(workspaceLauncher("/bin/pi", "/bin/pi", false, exists), ["/bin/pi"]);
+  assert.deepEqual(workspaceLauncher("/bin/node", "/removed/pi", false, exists), ["pi"]);
 });

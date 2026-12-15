@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -143,12 +144,22 @@ env.update(
 )
 mode = sys.argv[1]
 assert mode in ("fullscreen", "regular")
+variant = sys.argv[2] if len(sys.argv) > 2 else ""
+assert variant in ("", "busy-resume", "stale-launcher")
+if variant:
+    base.extend(["--session-dir", str(work / "sessions")])
+if variant == "stale-launcher":
+    launcher = work / "old-launcher.mjs"
+    # Load the real Node CLI without changing argv[1], then remove this entry
+    # once Main and both workers are running (as after a launcher replacement).
+    launcher.write_text("import " + json.dumps(P(shutil.which("pi")).resolve().as_uri()) + ";\n")
+    base[:1] = [shutil.which("node"), str(launcher)]
 (agent / "settings.json").write_text(json.dumps({"tuiMode": mode, "defaultProvider": "localtest", "defaultModel": "test"}))
 
 
 def tm(*args):
     return subprocess.check_output(
-        ["tmux", "-f", "/dev/null", "-S", str(work / "sock"), *args], text=True
+        ["tmux", "-f", "/dev/null", "-S", str(work / "sock"), *args], text=True, env=env
     ).rstrip()
 
 
@@ -183,16 +194,17 @@ try:
         "32",
         "-c",
         str(work),
-        "env",
-        "-i",
-        *[k + "=" + v for k, v in env.items()],
+        *([] if variant else ["env", "-i", *[k + "=" + v for k, v in env.items()]]),
         *base,
     )
     tm("set-option", "-s", "extended-keys", "on")
     tm("set-option", "-s", "extended-keys-format", "csi-u")
     wait(lambda s: "auto" in s)
-    tm("send-keys", "Right", "MAIN_HELD", "Enter")
-    assert held.wait(4)
+    tm("send-keys", "Right", "MAIN_IDLE" if variant else "MAIN_HELD", "Enter")
+    if variant:
+        wait(lambda s: "stream_OK" in s and "Working" not in s)
+    else:
+        assert held.wait(4)
     tm("send-keys", "/sessions", "Enter")
     wait(lambda s: "Sessions" in s and "tab filter" in s)
     tm("send-keys", "Right")
@@ -205,6 +217,40 @@ try:
 
     s = wait(lambda s: "Subagents · 2 running" in s and len(status_lines(s)) == 3)
     print("Main widget", *status_lines(s), sep="\n")
+    if variant:
+        (work / "sessions").mkdir(exist_ok=True)
+        archive = work / "sessions" / "archive.jsonl"
+        archive.write_text("\n".join(json.dumps(entry) for entry in (
+            dict(type="session", version=3, id="archive", timestamp="2026-12-01T00:00:00Z", cwd=str(work)),
+            dict(type="message", id="u", parentId=None, message=dict(role="user", content="Archive sample", timestamp=123456789)),
+            dict(type="session_info", id="n", parentId="u", name="BusyArchive"),
+        )) + "\n")
+        source = tm("display-message", "-p", "#{pane_id}")
+        start = len(requests)
+        client = subprocess.Popen(
+            ["tmux", "-S", str(work / "sock"), "-C", "attach-session", "-t", "test"],
+            env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        )
+        try:
+            wait(lambda _: tm("list-clients", "-F", "#{pane_id}") == source)
+            tm("send-keys", "-t", source, "Left", "R")
+            rows = wait(lambda text: "BusyArchive" in text).splitlines()
+            row = next(i for i, line in enumerate(rows, 1) if "BusyArchive" in line.split("│")[0])
+            if variant == "stale-launcher":
+                launcher.unlink()
+            click(9, row)
+            wait(lambda _: tm("list-clients", "-F", "#{pane_id}") != source)
+            target = tm("list-clients", "-F", "#{pane_id}")
+            wait(lambda _: "Archive sample" in tm("capture-pane", "-p", "-t", target))
+            assert "Subagents · 2 running" in tm("capture-pane", "-p", "-t", source)
+            assert len(requests) == start, "Opening a workspace must not submit a prompt"
+            assert "bunfs" not in tm("capture-pane", "-p", "-t", target)
+            print("PASS click Closed with two running subagents; original intact", mode, variant)
+        finally:
+            client.terminate()
+            client.wait(timeout=3)
+        sys.exit(0)
+
     if mode == "fullscreen":
         def click_status(offset):
             lines = screen().splitlines()
@@ -446,7 +492,20 @@ finally:
     release.set()
     for g in gates.values():
         g.set()
-    subprocess.run(["tmux", "-S", str(work / "sock"), "kill-server"], check=False)
+    socket = ["tmux", "-S", str(work / "sock")]
+    roots = subprocess.run([*socket, "list-panes", "-a", "-F", "#{pane_pid}"],
+                           capture_output=True, text=True).stdout.split()
+    subprocess.run([*socket, "kill-server"], check=False)
+    # Pi can still be writing its terminal-loss report after tmux exits.
+    def alive(pid):
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except ProcessLookupError:
+            return False
+    deadline = time.monotonic() + 5
+    while any(alive(pid) for pid in roots) and time.monotonic() < deadline:
+        time.sleep(.03)
     server.shutdown()
     server.server_close()
     sandbox.cleanup()
