@@ -43,7 +43,7 @@ it('old, orphaned and completed workflow records cannot make a new workspace bus
     await assert.rejects(feed.send(row.id,'resume',true), /read-only/);
     await assert.rejects(feed.interrupt(row.id));
     const lines = await feed.history(row.id);
-    assert.deepEqual(lines[0],{kind:'assistant',text:row.id === 'cli'?'saved':'visible'});
+    assert.deepEqual(lines[0],row.id === 'cli' ? {kind:'assistant',text:'saved'} : {kind:'assistant',text:'visible',ordinal:0});
     assert.doesNotMatch(JSON.stringify(lines), /private/);
     if (row.id === 'orphan') assert.equal(lines.at(-1).kind, 'error');
   }

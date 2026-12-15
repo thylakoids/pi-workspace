@@ -172,7 +172,7 @@ test("a browsing anchor survives the rolling live agent history and the full his
   let wraps = 0;
   const theme = { fg: (_: string, text: string) => { wraps++; return text; } } as Theme;
   const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
-  const history: ChatLine[] = Array.from({ length: 504 }, (_, i) => ({ kind: "tool", text: "row " + i }));
+  const history: ChatLine[] = Array.from({ length: 504 }, (_, i) => ({ kind: "tool", text: "row " + i, ordinal: i }));
   const draw = (from: number, end: number) => {
     const items = history.slice(from, end).map(line => ({ ...line }));
     return view.render(theme, 40, 3, items, [], false);
@@ -191,4 +191,29 @@ test("a browsing anchor survives the rolling live agent history and the full his
   view.scroll(-200);
   const repeated = draw(0, 500);
   assert.deepEqual(draw(1, 501), repeated);
+
+  // The same pair also exists at the old index after the shift.
+  history[299]!.text = history[297]!.text;
+  view.followTail();
+  view.scroll(-200);
+  const identical = draw(0, 500);
+  assert.deepEqual(draw(1, 501), identical);
+  assert.deepEqual(draw(0, 504), identical);
+});
+
+test("a gap after a saved prefix clamps to retained output and restores the original position on completion", () => {
+  const theme = { fg: (_: string, text: string) => text } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const lines: ChatLine[] = Array.from({ length: 12 }, (_, ordinal) => ({ kind: "tool", text: "line " + ordinal, ordinal }));
+  const draw = (from: number) => view.render(theme, 36, 2, [...lines.slice(0, 2), ...lines.slice(from)], [], false);
+  view.scroll(-7);
+  assert.deepEqual(draw(2), ["line 3", "line 4"]);
+  assert.deepEqual(draw(6), ["line 6", "line 7"]);
+  assert.deepEqual(draw(7), ["line 7", "line 8"]);
+  view.releaseHistoryLayout();
+  assert.deepEqual(draw(2), ["line 3", "line 4"]);
+  draw(6);
+  view.scroll(1);
+  assert.deepEqual(draw(6), ["line 7", "line 8"]);
+  assert.deepEqual(draw(2), ["line 7", "line 8"], "user navigation replaces the evicted anchor");
 });

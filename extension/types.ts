@@ -1,6 +1,11 @@
 import type { ExitControl } from "./exit-control.ts";
 /** Shared vocabulary for the workspace. See GLOSSARY.md. */
-export interface ChatLine { kind: "user" | "assistant" | "tool" | "error"; text: string }
+export interface ChatLine {
+  kind: "user" | "assistant" | "tool" | "error";
+  text: string;
+  /** Zero-based position in this conversation's visible output, before live history is trimmed. */
+  ordinal?: number;
+}
 
 export type SessionState = "working" | "idle" | "closed";
 

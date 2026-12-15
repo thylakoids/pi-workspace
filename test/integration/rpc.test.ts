@@ -85,6 +85,9 @@ test('RPC worker streams, steers, settles, resumes and stops without a terminal'
   assert.equal(pending[0], 1, 'one launch must not count both the reservation and its result');
   const first = row().id;
   await until(async () => (await feed.history(first)).some(l => l.text === 'stream_'));
+  const streaming = await feed.history(first);
+  const streamOrdinal = streaming.find(l => l.text === 'stream_')!.ordinal;
+  assert.ok(Number.isSafeInteger(streamOrdinal));
   await feed.send(first, 'Steer this');
   await tools.get('subagent_message').execute('m', {name:'worker', message:'Then finish', deliverAs:'followUp'}, undefined, undefined, ctx);
   release();
@@ -92,11 +95,17 @@ test('RPC worker streams, steers, settles, resumes and stops without a terminal'
   assert.equal(row().state, 'done');
   assert.equal(requests.length, 3);
   assert.match(results[0].content, /stream_OK/);
+  const completed = await feed.history(first);
+  assert.equal(completed.find(l => l.ordinal === streamOrdinal)?.text, 'stream_OK');
+  assert.deepEqual(completed.map(l => l.ordinal), completed.map((_, i) => i));
   await feed.send(first, 'BLOCK');
   const second = row().id;
   assert.notEqual(second, first);
   await assert.rejects(feed.interrupt(first), /Stale/);
   await until(async () => (await feed.history(second)).at(-1)?.text === 'stream_');
+  const resumed = await feed.history(second);
+  assert.deepEqual(resumed.slice(0, completed.length), completed);
+  assert.deepEqual(resumed.map(l => l.ordinal), resumed.map((_, i) => i));
   await feed.interrupt(second);
   await until(() => results.length === 2);
   assert.equal(row().state, 'interrupted');

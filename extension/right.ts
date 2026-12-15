@@ -194,7 +194,7 @@ export class RightPanel {
       if (this.reading !== read || !this.row) return;
       this.lines = lines.map((line, i) => {
         const old = this.lines[i];
-        return old?.kind === line.kind && old.text === line.text ? old : line;
+        return old && old.ordinal === line.ordinal && old.kind === line.kind && old.text === line.text ? old : line;
       });
       this.loaded = active(row) ? "live" : "terminal";
     } catch (error) {

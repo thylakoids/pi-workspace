@@ -710,11 +710,11 @@ async function history(id: string): Promise<Line[]> {
   if (live) {
     live.prior ??= readMessages(saved.sessionFile, live.priorBytes);
     const prior = await live.prior;
-    return [...prior.map(line => ({ ...line })), ...live.rpc.history()];
+    return [...prior.map(line => ({ ...line })), ...live.rpc.history(prior.length)];
   }
   const historyLines = await readMessages(saved.sessionFile);
   if ((row.state === 'failed' || row.state === 'interrupted') && row.detail && historyLines.at(-1)?.text !== row.detail) {
-    historyLines.push({ kind: 'error', text: row.detail });
+    historyLines.push({ kind: 'error', text: row.detail, ordinal: historyLines.length });
   }
   return historyLines;
 }
@@ -726,8 +726,10 @@ async function readMessages(file: string, end?: number): Promise<Line[]> {
   for await (const raw of reader) {
     try {
       const entry = JSON.parse(raw);
-      if (entry.type === 'message') lines.push(...visible(entry.message));
-      if (entry.type === 'custom_message') lines.push(...visible({ ...entry, role: 'custom' }));
+      const message = entry.type === 'custom_message' ? { ...entry, role: 'custom' } : entry.message;
+      if (entry.type === 'message' || entry.type === 'custom_message') {
+        for (const line of visible(message)) lines.push({ ...line, ordinal: lines.length });
+      }
     } catch { /* tolerate a partial tail */ }
   }
   return lines;

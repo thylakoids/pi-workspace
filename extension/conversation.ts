@@ -3,22 +3,22 @@ import { Editor, Markdown, stripTerminalSequences, wrapTextWithAnsi, type TUI } 
 import type { ChatLine } from "./types.ts";
 
 type Cursor = { message: number; row: number };
-type Anchor = Cursor & { line: ChatLine; next?: ChatLine };
+type Anchor = { ordinal: number; row: number };
 type Block = { kind: ChatLine["kind"]; text: string; separator: boolean; lines: readonly string[] };
 const before = (a: Cursor, b: Cursor) => a.message < b.message || (a.message === b.message && a.row < b.row);
 
-// Live agent history rolls forward, then expands on completion. Snapshots have
-// no message IDs, so only relocate a displaced pair when the match is unique.
-function locate({ message, line, next }: Anchor, messages: ChatLine[]): number {
-  const same = (a: ChatLine | undefined, b: ChatLine) => a?.kind === b.kind && a.text === b.text;
-  if (!next || (same(messages[message], line) && same(messages[message + 1], next))) return message;
-  let found: number | undefined;
-  for (let i = 0; i + 1 < messages.length; i++) {
-    if (!same(messages[i], line) || !same(messages[i + 1], next)) continue;
-    if (found !== undefined) return message;
-    found = i;
+// A resumed worker has a saved prefix followed by a rolling live suffix.
+// Find the pinned line, or the first retained line after a gap. Side and
+// temporary views are append-only and can use their array index directly.
+function locate(ordinal: number, messages: ChatLine[]): number {
+  if (ordinal < messages.length && (messages[ordinal]!.ordinal ?? ordinal) === ordinal) return ordinal;
+  let lo = 0, hi = messages.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if ((messages[mid]!.ordinal ?? mid) < ordinal) lo = mid + 1;
+    else hi = mid;
   }
-  return found ?? message;
+  return lo;
 }
 
 /** Move between wrapped rows without laying out the rest of the transcript. */
@@ -138,23 +138,27 @@ export class ConversationView {
     };
     const tail = move({ message: count, row: 0 }, -room, count, rows);
     let start = tail;
-    const index = this.anchor ? locate(this.anchor, messages) : count;
+    const index = this.anchor ? locate(this.anchor.ordinal, messages) : count;
+    const evicted = this.anchor && index < count && (messages[index]!.ordinal ?? index) > this.anchor.ordinal;
     if (this.anchor && index < count) {
       // Rewrapping can remove rows. Keep the last surviving row of this message.
       const last = Math.max(0, rows(index).length - 1);
-      start = move({ message: index, row: Math.min(this.anchor.row, last) }, 0, count, rows);
+      start = move({ message: index, row: evicted ? 0 : Math.min(this.anchor.row, last) }, 0, count, rows);
     }
     if (before(tail, start)) start = tail;
     for (const delta of this.moves) {
       start = move(start, delta, count, rows);
       if (before(tail, start)) start = tail;
     }
-    this.moves.length = 0;
     // Overscrolling can land on a zero-row placeholder before the first visible row.
     start = move(start, 0, count, rows);
-    this.anchor = before(start, tail)
-      ? { ...start, line: messages[start.message]!, next: messages[start.message + 1] }
-      : undefined;
+    // Keep an evicted position until full history arrives or the user scrolls.
+    if (!evicted || this.moves.length) {
+      this.anchor = before(start, tail)
+        ? { ordinal: messages[start.message]!.ordinal ?? start.message, row: start.row }
+        : undefined;
+    }
+    this.moves.length = 0;
     // Only materialize the viewport (and rows newly reached by scrolling).
     let { message, row } = start;
     const lines: string[] = [];
@@ -165,7 +169,7 @@ export class ConversationView {
     }
     // The anchor is above the tail exactly when more rows exist below. Counting
     // them would wrap the entire offscreen suffix after a terminal resize.
-    this.below = Boolean(this.anchor);
+    this.below = before(start, tail);
     if (!lines.length) lines.push(...empty.slice(0, room));
     while (lines.length < room) lines.push("");
     return [...lines, ...editor].slice(-height);

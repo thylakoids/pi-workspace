@@ -26,6 +26,26 @@ function fixture(t: TestContext) {
   return { rpc, row, child, event, dialog };
 }
 
+it('the RPC history keeps ordinals across a rolling window, stream completion and multiple blocks', t => {
+  const { rpc, event } = fixture(t);
+  const end = (message: object) => event({ type: 'message_end', message });
+  end({ role: 'assistant', content: [{ type: 'thinking', thinking: 'private' }] });
+  for (let i = 0; i < 502; i++) end({ role: 'toolResult', content: 'same' });
+  const prior = 20;
+  const initial = rpc.history(prior);
+  assert.equal(initial.length, 500);
+  assert.equal(initial[0]!.ordinal, 22);
+  assert.equal(initial.at(-1)!.ordinal, 521);
+  event({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'draft' } });
+  assert.equal(rpc.history(prior).at(-1)!.ordinal, 522);
+  end({ role: 'assistant', content: [{ type: 'text', text: 'draft complete' },
+    { type: 'toolCall', name: 'read' }, { type: 'toolCall', name: 'read' }] });
+  const final = rpc.history(prior);
+  assert.equal(final.length, 500);
+  assert.equal(final[0]!.ordinal, 25);
+  assert.deepEqual(final.slice(-3).map(l => [l.ordinal, l.text]), [[522, 'draft complete'], [523, 'read'], [524, 'read']]);
+});
+
 it('prompt preflight waits for all user dialogs, then restores the RPC deadline', async t => {
   const { rpc, row, dialog, child } = fixture(t);
   const pending = rpc.send('approval');

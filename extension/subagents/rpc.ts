@@ -73,6 +73,7 @@ export class RpcWorker {
   private resolve!: (value: Outcome) => void;
   readonly completion = new Promise<Outcome>(resolve => { this.resolve = resolve; });
   private lines: Line[] = [];
+  private discarded = 0;
   private streaming = '';
 
   constructor(row: Row, args: string[], cwd: string, env: NodeJS.ProcessEnv, hooks: RpcWorker['hooks']) {
@@ -107,9 +108,12 @@ export class RpcWorker {
     });
   }
 
-  history(): Line[] {
-    const lines = this.lines.map(line => ({ ...line }));
-    if (this.streaming) lines.push({ kind: 'assistant', text: this.streaming });
+  history(prior = 0): Line[] {
+    // RPC emits message_end before Pi assigns a disk entry ID. Both paths use
+    // visible(), so a streamed answer occupies the next visible slot on disk.
+    const offset = prior + this.discarded;
+    const lines = this.lines.map((line, i) => ({ ...line, ordinal: offset + i }));
+    if (this.streaming) lines.push({ kind: 'assistant', text: this.streaming, ordinal: offset + lines.length });
     return lines;
   }
 
@@ -199,7 +203,7 @@ export class RpcWorker {
       case 'message_end': {
         const m = e.message;
         this.lines.push(...visible(m));
-        if (this.lines.length > 500) this.lines.splice(0, this.lines.length - 500);
+        if (this.lines.length > 500) this.discarded += this.lines.splice(0, this.lines.length - 500).length;
         if (m.role === 'user') {
           this.accepted = Math.max(0, this.accepted - 1);
           this.settled = false;
