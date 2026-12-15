@@ -71,11 +71,18 @@ export class WorkspaceLayout {
   redraw = () => this.screen?.requestRender();
   focus(edge: Edge) {
     if (!this.slots[edge]) return;
+    // Pi can replace its editor while a pane is docked. Remember the live
+    // editor before moving focus away, never a sidebar or a native selector.
+    this.rememberMain();
     this.recent = edge;
     this.slots[edge]?.handle?.focus();
   }
   chat = () => {
-    if (this.active) this.slots[this.active]?.handle?.unfocus({ target: this.main ?? null });
+    if (this.active) {
+      const handle = this.slots[this.active]?.handle;
+      if (this.main) handle?.unfocus({ target: this.main });
+      else handle?.unfocus();
+    }
   };
 
   // Hold the old painted cells across Pi's resetExtensionUI, not any input handlers.
@@ -244,9 +251,18 @@ export class WorkspaceLayout {
     this.redraw();
   }
 
+  private rememberMain() {
+    if (this.active) return;
+    const focused = this.screen?.getFocusedComponent?.();
+    if (focused && "getText" in focused && typeof focused.getText === "function" &&
+        "setText" in focused && typeof focused.setText === "function" && typeof focused.handleInput === "function") {
+      this.main = focused;
+    }
+  }
+
   private attach(tui: Screen) {
     this.screen = tui;
-    this.main = tui.getFocusedComponent?.();
+    this.rememberMain();
     const { layoutRoot, children } = tui;
     const chat = new Container();
     if (!layoutRoot && children) chat.children = children.slice();
