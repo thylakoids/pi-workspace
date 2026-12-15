@@ -41,3 +41,8 @@ The old implementation formatted the unchanged transcript on every redraw. The n
 Initial paint formats only newly visible message blocks. Paging formats the newly encountered blocks, changing width rewraps the viewport, and a reader scrolled back stays anchored while new output arrives. A long individual Markdown message still has to be formatted as a whole.
 
 A separate narrowly scoped input comparison on the same Mac used an empty composer, a 160×36 PTY, the same short key sequences, and 24 measured samples (no prompt was submitted). Pi 1.10.0 with Sessions docked measured 3.3 / 4.6 ms p50 / p95; Codex CLI 0.178.0-alpha.5 with a temporary loopback provider measured 24.9 / 26.3 ms. This is a local typing-echo comparison, not a comparison of session restore, model response, SSH, Desktop, or overall workflow speed.
+
+
+## Interaction regressions
+
+The tmux checks now reorder a visible Sessions row between mouse-down and mouse-up and assert that the client stays put. They also click a waiting agent and assert that its confirmation is still pending, with Deny selected, until an explicit Enter. The focused panel tests cover replaced questions and same-name worker launches: drafts belong to the saved conversation, not the display name.

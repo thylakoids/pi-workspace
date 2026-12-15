@@ -308,3 +308,57 @@ test("off-screen Agents actions reveal the selected row before opening or stoppi
   }
   assert.deepEqual(calls, []);
 });
+
+test("clicking a waiting agent opens the same confirmation as Enter and never submits it", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[1]!.question = { id: "confirm-1", method: "confirm", title: "Allow this operation?" };
+  panel.update();
+  const line = render().split("\n").findIndex(text => text.includes("beta"));
+  panel.pointer(6, line);
+  assert.match(render(), /Deny/);
+  assert.match(render(), /Allow/);
+  assert.deepEqual(calls, []);
+});
+
+test("a reused worker name cannot inherit another session's unsent draft", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  panel.handleInput("\r");
+  panel.handleInput("only-for-original-alpha");
+  agents.rows[0] = { ...agents.rows[0]!, id: "replacement-alpha" };
+  panel.update();
+  panel.show("agents", "alpha");
+  assert.doesNotMatch(render(), /only-for-original-alpha/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.equal(panel.hasDraft, false, "an unreachable draft must not block workspace navigation");
+});
+
+test("the same saved worker session keeps its draft when it resumes in a new launch", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.sessionId = "stable-conversation";
+  panel.show("agents", "alpha");
+  panel.handleInput("keep-for-this-conversation");
+  agents.rows[0] = { ...agents.rows[0]!, id: "resumed-alpha" };
+  panel.update();
+  panel.show("agents", "alpha");
+  assert.match(render(), /keep-for-this-conversation/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["resumed-alpha", "keep-for-this-conversation", false]]);
+});
+
+test("a changed question cannot open via a not-yet-repainted worker hit", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[1]!.question = { id: "old-q", method: "confirm", title: "Old request" };
+  panel.update();
+  const y = render().split("\n").findIndex(line => line.includes("beta"));
+  agents.rows[1]!.question = { id: "new-q", method: "confirm", title: "New request" };
+  panel.pointer(6, y);
+  assert.doesNotMatch(render(), /❯ Deny/);
+  panel.pointer(6, y);
+  assert.match(render(), /❯ Deny/);
+  assert.deepEqual(calls, []);
+});

@@ -678,7 +678,7 @@ function loadHistory() {
     const readOnly = !finished || !e.rpc || e.backend !== 'pi' || Boolean(e.workflow);
     const state = !finished ? 'failed' : e.interrupt || e.stop || e.state === 'interrupted' ? 'interrupted'
       : e.state === 'failed' ? 'failed' : 'done';
-    rows.set(name, { name, id: e.id, task: e.task ?? '', startedAt: e.startedAt, model: e.model, workflow: e.workflow,
+    rows.set(name, { name, id: e.id, sessionId: entry.sessionId ?? undefined, task: e.task ?? '', startedAt: e.startedAt, model: e.model, workflow: e.workflow,
       state, readOnly,
       detail: !finished ? 'No completion evidence (read-only)' : e.detail ?? (!e.rpc ? 'Legacy record (read-only)' : undefined) });
   }
@@ -761,7 +761,7 @@ function start(file: string, dir: string, name: string, task: string, prompt: st
   const priorBytes = statSync(file).size;
   if (!sessionId || !loadout.agent) throw new Error('Invalid worker session');
   const id = randomUUID();
-  const row: Row = { name, task, id, startedAt: Date.now(), model: loadout.model ?? undefined, state: 'starting', workflow: options.workflow };
+  const row: Row = { name, task, id, sessionId, startedAt: Date.now(), model: loadout.model ?? undefined, state: 'starting', workflow: options.workflow };
   const args = ['--session', file, '-e', join(SUBAGENTS_DIR, 'subagent-done.ts')];
   const env = childEnvironment(loadout, id, name, file, options.extraEnv);
   const verifyScratchDir = applySandboxToParts(args, loadout, { artifactDir: dir, name });

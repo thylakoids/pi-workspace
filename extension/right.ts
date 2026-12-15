@@ -8,6 +8,8 @@ import type { SideThread } from "./side.ts";
 import type { ChatLine } from "./types.ts";
 
 export type Tab = "side" | "agents";
+type Hit = { id: string; questionId?: string };
+const draftKey = (row: AgentRow) => row.sessionId ? "session:" + row.sessionId : "launch:" + row.id;
 type Reply = { id: string; requestId: string; index: number; input: ConversationView };
 const optionsFor = (q: AgentRow["question"]) => q?.method === "confirm" ? ["Deny", "Allow"] : q?.options;
 
@@ -31,7 +33,7 @@ export class RightPanel {
   private detail = false;
   private first = 0;
   private followSelection = true;
-  private hits = new Map<number, string>();
+  private hits = new Map<number, Hit>();
   private lines: ChatLine[] = [];
   private loaded: "empty" | "live" | "terminal" = "empty";
   private reading?: { dirty: boolean };
@@ -64,7 +66,8 @@ export class RightPanel {
   }
   get hasSideDraft() { return this.sideView.hasDraft; }
   get hasDraft() {
-    return this.sideView.hasDraft || [...this.answers.values()].some(r => r.input.hasDraft) || [...this.drafts.values()].some(d => d.hasDraft);
+    return this.sideView.hasDraft || [...this.answers.values()].some(r => r.input.hasDraft) ||
+      this.agents.rows.some(row => this.drafts.get(draftKey(row))?.hasDraft);
   }
   get visible() { return Boolean(this.close); }
   private get sending() { return !!this.selected && this.pending.has(this.selected); }
@@ -76,13 +79,13 @@ export class RightPanel {
   private get view() {
     if (this.tab === "side") return this.sideView;
     const row = this.row;
-    return this.reply?.input ?? (row && this.drafts.get(row.name));
+    return this.reply?.input ?? (row && this.drafts.get(draftKey(row)));
   }
   private get composer() {
     if (this.tab === "side") return this.sideView;
     const row = this.row;
     if (!this.detail || !row || row.readOnly) return;
-    if (!row.question) return this.drafts.get(row.name);
+    if (!row.question) return this.drafts.get(draftKey(row));
     if (row.question.method === "input" || row.question.method === "editor") return this.reply?.input;
   }
   // Legacy terminals do not report key-up. Keep a repeated Ctrl+D from quitting Main.
@@ -146,8 +149,9 @@ export class RightPanel {
     }
     this.confirm = undefined;
     this.detail = detail && !!row;
-    if (row && !this.drafts.has(row.name)) {
-      this.drafts.set(row.name, this.createView(text => this.send(text)));
+    if (row) {
+      const key = draftKey(row);
+      if (!this.drafts.has(key)) this.drafts.set(key, this.createView(text => this.send(key, text)));
     }
   }
   update() {
@@ -207,16 +211,18 @@ export class RightPanel {
       else if (this.agents.feed) this.ctx.ui.notify(String(error), "error");
     } finally { this.pending.delete(id); this.update(); }
   }
-  private send(text: string) {
+  private send(key: string, text: string) {
     const row = this.row, feed = this.agents.feed;
-    if (!row || !feed) return;
+    if (!row || !feed || draftKey(row) !== key) return;
     void this.action(row.id, () => feed.send(row.id, text, row.state === "interrupted"), text);
   }
   private startReply(row: AgentRow) {
     const q = row.question!;
     let reply = this.answers.get(row.id);
     if (reply?.requestId !== q.id) {
-      const input = this.createView(s => this.answer(s));
+      const input: ConversationView = this.createView(s => {
+        if (this.reply?.input === input) this.answer(s);
+      });
       if (q.method === "editor" && q.message) input.editor.setText(q.message);
       reply = { id: row.id, requestId: q.id, index: 0, input };
       this.answers.set(row.id, reply);
@@ -247,6 +253,17 @@ export class RightPanel {
     this.choose(rows[Math.max(0, Math.min(rows.length - 1, i + delta))], false);
     this.update();
   }
+  private openSelected(row: AgentRow) {
+    this.detail = true;
+    if (row.question) this.startReply(row);
+  }
+
+  clickTarget(_x: number, y: number) {
+    const hit = this.hits.get(y);
+    if (hit) return JSON.stringify(["agent", hit.id, hit.questionId]);
+    return y === 0 ? "header:" + this.tab : JSON.stringify([this.tab, this.selected, this.reply?.requestId]);
+  }
+
   pointer(x: number, y: number, wheel = 0, focusOnly = false) {
     this.confirm = undefined;
     const hit = this.hits.get(y);
@@ -266,8 +283,12 @@ export class RightPanel {
       return;
     }
     if (hit) {
-      const row = this.agents.rows.find(r => r.id === hit);
-      if (row && (!focusOnly || row.id !== this.selected)) { this.choose(row, !focusOnly); this.update(); }
+      const row = this.agents.rows.find(r => r.id === hit.id);
+      if (row && row.question?.id === hit.questionId && (!focusOnly || row.id !== this.selected)) {
+        this.choose(row, false);
+        if (!focusOnly) this.openSelected(row);
+        this.update();
+      }
     } else if (!focusOnly && this.tab === "agents" && this.row) this.detail = true;
   }
 
@@ -320,7 +341,7 @@ export class RightPanel {
     const open = list && (enter || matchesKey(data, "right"));
     if (list && !this.followSelection && (matchesKey(data, "x") || open)) {
       this.followSelection = true;
-      if (![...this.hits.values()].includes(this.selected ?? "")) return;
+      if (![...this.hits.values()].some(hit => hit.id === this.selected)) return;
     }
     if (list && matchesKey(data, "x")) {
       if (!isKeyRepeat(data)) this.stop();
@@ -345,10 +366,7 @@ export class RightPanel {
       } else if (list) {
         if (matchesKey(data, "up") || matchesKey(data, "k")) this.move(-1);
         if (matchesKey(data, "down") || matchesKey(data, "j")) this.move(1);
-        if (open) {
-          this.detail = true;
-          if (q) this.startReply(row);
-        }
+        if (open) this.openSelected(row);
         return;
       } else if (row.readOnly) return;
       else if (q) {
@@ -382,7 +400,7 @@ export class RightPanel {
       const info = row.question?.title || row.detail || row.task || row.model || "";
       const lines = stride === 1 ? [line] : [line, theme.fg("muted", "    " + clean(info))];
       for (const text of lines) {
-        this.hits.set(2 + result.length, row.id);
+        this.hits.set(2 + result.length, { id: row.id, questionId: row.question?.id });
         const full = truncateToWidth(text, inner, "…", true);
         result.push(chosen ? theme.bg(this.focused && !this.detail ? "selectedBg" : "customMessageBg", full) : full);
       }

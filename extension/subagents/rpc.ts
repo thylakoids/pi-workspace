@@ -13,6 +13,8 @@ export interface Question {
 }
 export interface Row {
   id: string;
+  /** Stable across executions of the same saved worker conversation. */
+  sessionId?: string;
   name: string;
   task: string;
   state: 'starting' | 'running' | 'waiting' | 'finishing' | 'done' | 'failed' | 'interrupted';

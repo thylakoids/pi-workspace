@@ -11,6 +11,7 @@ type Pane = {
   render(theme: Theme, width: number, height: number): string[];
   handleInput(data: string): void | Promise<void>;
   pointer(x: number, y: number, wheel?: number, focusOnly?: boolean): void | Promise<void>;
+  clickTarget?(x: number, y: number): string | undefined;
   setFocused(value: boolean): void;
   invalidate(): void;
   dispose(): void;
@@ -18,8 +19,8 @@ type Pane = {
 type Slot = { pane: Pane; finish: () => void; handle?: OverlayHandle; frame: string[] };
 type Gesture = { columns: number; rows: number } & (
   | { kind: "resize"; edge: Edge; offset: number }
-  | { kind: "left"; x: number; y: number }
-  | { kind: "main" | "right"; range: PaneSelection; focusOnly: boolean }
+  | { kind: "left"; x: number; y: number; target?: string }
+  | { kind: "main" | "right"; range: PaneSelection; focusOnly: boolean; target?: string }
 );
 // Fullscreen Pi exposes a layout root; regular Pi exposes its list of children.
 type Screen = TUI & { getFocusedComponent?(): Component | null; layoutRoot?: Component; setLayoutRoot?(root: Component): void };
@@ -223,12 +224,16 @@ export class WorkspaceLayout {
       } else if (gesture.kind === "left") {
         // Sessions has no text selection. A drag must never open the row underneath.
         this.gesture = undefined;
-        if (type === "release" && x === gesture.x && y === gesture.y) this.pointer("left", x, y);
+        if (type === "release" && x === gesture.x && y === gesture.y &&
+            gesture.target === this.slots.left?.pane.clickTarget?.(x, y)) this.pointer("left", x, y);
       } else if (type === "drag") gesture.range.drag(event);
       else {
         const click = gesture.range.release(event, this.copyError);
         if (gesture.kind === "main") return gesture.focusOnly || !click;
-        if (click) this.pointer("right", x - (columns - right), y, undefined, gesture.focusOnly);
+        const local = x - (columns - right);
+        if (click && gesture.target === this.slots.right?.pane.clickTarget?.(local, y)) {
+          this.pointer("right", local, y, undefined, gesture.focusOnly);
+        }
       }
       return true;
     }
@@ -246,16 +251,18 @@ export class WorkspaceLayout {
       if (columns >= MIN_SPLIT) this.gesture = { kind: "resize", edge, columns, rows, offset: edge === "left" ? left - x : local };
       return true;
     }
+    // A live row can move, disappear or change question before mouse-up.
+    const target = edge ? this.slots[edge]?.pane.clickTarget?.(local, y) : undefined;
     const focusOnly = active !== edge;
     if (focusOnly) {
       if (edge) this.focus(edge);
       else this.chat();
     }
-    if (edge === "left") this.gesture = { kind: "left", x, y, columns, rows };
+    if (edge === "left") this.gesture = { kind: "left", x, y, columns, rows, target };
     else {
       const col = edge ? columns - right + 2 : left;
       const width = edge ? right - 2 : columns - left - right;
-      this.gesture = { kind: edge ?? "main", columns, rows, focusOnly, range: new PaneSelection(this.screen, col, width, event) };
+      this.gesture = { kind: edge ?? "main", columns, rows, focusOnly, target, range: new PaneSelection(this.screen, col, width, event) };
     }
     return Boolean(edge || focusOnly);
   }

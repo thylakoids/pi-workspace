@@ -35,11 +35,13 @@ function mount(t: TestContext, fullscreen: boolean) {
     return new Promise(() => {});
   } } } as unknown as ExtensionContext;
   const clicks: unknown[] = [];
+  const target = { left: "current-left", right: "current-right" };
   for (const edge of ["left", "right"] as const) {
     void workspace.open(context, edge, false, () => ({
       render: () => edge === "left" ? Array(8).fill("sessions") :
         ["│ \x1b[31m右栏\x1b[0m", "│ next", "│ e\u0301😀!", ...Array(5).fill("│ ")],
       handleInput() {}, setFocused() {}, dispose() {}, invalidate() {},
+      clickTarget: () => target[edge],
       pointer: (...args) => { clicks.push([edge, ...args]); },
     }));
   }
@@ -56,7 +58,7 @@ function mount(t: TestContext, fullscreen: boolean) {
     tui.renderNow();
   }
   const blur = () => { input("\x1b[O"); tui.renderNow(); };
-  return { workspace, left, right, columns: terminal.columns, mouse, frame, resize, clicks, copied, native, blur, focusModes };
+  return { workspace, left, right, columns: terminal.columns, mouse, frame, resize, clicks, copied, native, blur, focusModes, target };
 }
 
 for (const fullscreen of [true, false]) {
@@ -191,5 +193,22 @@ for (const fullscreen of [true, false]) {
     assert.deepEqual(clicks, []);
     assert.deepEqual(copied, []);
     assert.deepEqual(native, []);
+  });
+}
+
+for (const fullscreen of [true, false]) {
+  test(`a row replaced between mouse press and release does not receive the click (${fullscreen})`, t => {
+    const { workspace, right, mouse, clicks, target } = mount(t, fullscreen);
+    workspace.focus("left");
+    mouse(4, 2);
+    target.left = "moved-left";
+    mouse(4, 2, "up");
+    workspace.focus("right");
+    mouse(right + 3, 2);
+    target.right = "moved-right";
+    mouse(right + 3, 2, "up");
+    assert.deepEqual(clicks, []);
+    mouse(right + 3, 2); mouse(right + 3, 2, "up");
+    assert.deepEqual(clicks, [["right", 3, 2, undefined, false]]);
   });
 }

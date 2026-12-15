@@ -369,6 +369,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
         render: (colors, width, height) => panel.render(colors, width, height),
         handleInput: data => panel.handleInput(data),
         pointer: (x, y, wheel) => panel.pointer(x, y, wheel),
+        clickTarget: (x, y) => panel.clickTarget(x, y),
         invalidate: () => panel.invalidate(),
         dispose: () => { clearInterval(timer); panel.dispose(); mounted = undefined; },
       };

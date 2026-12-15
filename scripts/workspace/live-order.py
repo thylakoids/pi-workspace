@@ -127,11 +127,17 @@ def order(pane):
     ]
 
 
-def click_row(p, dest):
-    y = next(i for i, line in enumerate(screen(p).splitlines(), 1) if dest in line.split("│")[0][:45])
-    seq = f"\x1b[<0;9;{y}M\x1b[<0;9;{y}m"
+def row_y(p, dest):
+    return next(i for i, line in enumerate(screen(p).splitlines(), 1) if dest in line.split("│")[0][:45])
 
+
+def mouse_row(p, y, *events):
+    seq = "".join(f"\x1b[<0;9;{y}{event}" for event in events)
     tm("send-keys", "-t", p, "-H", *[f"{b:02x}" for b in seq.encode()])
+
+
+def click_row(p, dest):
+    mouse_row(p, row_y(p, dest), "M", "m")
 
 
 def jump(source, dest, *, from_main=False, update=None):
@@ -195,8 +201,18 @@ try:
     jump("Bravo", "Charlie")
     jump("Charlie", "Alpha")
     assert all(order(p) == expected for p in panes.values())
-    jump("Alpha", "Charlie", update=refresh_alpha)
+    p = panes["Alpha"]
+    pressed_y = row_y(p, "Bravo")
+    mouse_row(p, pressed_y, "M")
+    refresh_alpha()
     expected = ["Alpha", "Charlie", "Bravo"]
+    wait(lambda: order(p) == expected)
+    assert row_y(p, "Charlie") == pressed_y
+    mouse_row(p, pressed_y, "m")
+    time.sleep(.3)
+    assert tm("list-clients", "-F", "#{pane_id}") == p, "stale click switched to a different session"
+    print("PASS row reorder between press and release does not switch sessions", mode)
+    jump("Alpha", "Charlie", update=refresh_alpha)
     assert order(panes["Charlie"]) == expected, "the first view after switching must refresh before the next poll"
     wait(lambda: all(order(p) == expected for p in panes.values()))
     # Keyboard navigation still goes to Main, including when the target was focused in Sessions.

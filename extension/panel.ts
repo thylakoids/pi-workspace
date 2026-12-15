@@ -521,6 +521,12 @@ export class SessionsPanel {
     this.revision++;
   }
 
+  clickTarget(x: number, y: number) {
+    if (y === 1 && !this.searching) return "filter:" + this.tabHits.find(hit => x >= hit.start && x < hit.end)?.filter;
+    const row = this.hits.get(y);
+    return row ? JSON.stringify([row.key, row.sessionId, row.sessionFile, row.processIdentity]) : undefined;
+  }
+
   async pointer(x: number, y: number, wheel = 0): Promise<void> {
     if (this.busy || this.disposed || this.rename || this.confirmation) return;
     if (wheel) {
