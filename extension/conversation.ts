@@ -3,8 +3,23 @@ import { Editor, Markdown, stripTerminalSequences, wrapTextWithAnsi, type TUI } 
 import type { ChatLine } from "./types.ts";
 
 type Cursor = { message: number; row: number };
+type Anchor = Cursor & { line: ChatLine; next?: ChatLine };
 type Block = { kind: ChatLine["kind"]; text: string; separator: boolean; lines: readonly string[] };
 const before = (a: Cursor, b: Cursor) => a.message < b.message || (a.message === b.message && a.row < b.row);
+
+// Live agent history rolls forward, then expands on completion. Snapshots have
+// no message IDs, so only relocate a displaced pair when the match is unique.
+function locate({ message, line, next }: Anchor, messages: ChatLine[]): number {
+  const same = (a: ChatLine | undefined, b: ChatLine) => a?.kind === b.kind && a.text === b.text;
+  if (!next || (same(messages[message], line) && same(messages[message + 1], next))) return message;
+  let found: number | undefined;
+  for (let i = 0; i + 1 < messages.length; i++) {
+    if (!same(messages[i], line) || !same(messages[i + 1], next)) continue;
+    if (found !== undefined) return message;
+    found = i;
+  }
+  return found ?? message;
+}
 
 /** Move between wrapped rows without laying out the rest of the transcript. */
 function move(start: Cursor, delta: number, count: number, block: (i: number) => readonly string[]): Cursor {
@@ -33,7 +48,7 @@ export class ConversationView {
   readonly editor: Editor;
   // No anchor means follow the newest messages. A browsing anchor keeps its
   // message when new output arrives, even if the tail grows by many rows.
-  private anchor?: Cursor;
+  private anchor?: Anchor;
   private moves: number[] = [];
   private below = false;
   page = 1;
@@ -122,18 +137,26 @@ export class ConversationView {
       return lines;
     };
     const tail = move({ message: count, row: 0 }, -room, count, rows);
-    let start = this.anchor && this.anchor.message < count
-      ? move({ message: this.anchor.message, row: Math.min(this.anchor.row, rows(this.anchor.message).length) }, 0, count, rows)
-      : tail;
+    let start = tail;
+    const index = this.anchor ? locate(this.anchor, messages) : count;
+    if (this.anchor && index < count) {
+      // Rewrapping can remove rows. Keep the last surviving row of this message.
+      const last = Math.max(0, rows(index).length - 1);
+      start = move({ message: index, row: Math.min(this.anchor.row, last) }, 0, count, rows);
+    }
     if (before(tail, start)) start = tail;
     for (const delta of this.moves) {
       start = move(start, delta, count, rows);
       if (before(tail, start)) start = tail;
     }
     this.moves.length = 0;
-    this.anchor = before(start, tail) ? start : undefined;
+    // Overscrolling can land on a zero-row placeholder before the first visible row.
+    start = move(start, 0, count, rows);
+    this.anchor = before(start, tail)
+      ? { ...start, line: messages[start.message]!, next: messages[start.message + 1] }
+      : undefined;
     // Only materialize the viewport (and rows newly reached by scrolling).
-    let { message, row } = move(start, 0, count, rows);
+    let { message, row } = start;
     const lines: string[] = [];
     while (message < count && lines.length < room) {
       const part = rows(message);

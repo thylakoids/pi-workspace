@@ -57,4 +57,12 @@ The tmux checks now reorder a visible Sessions row between mouse-down and mouse-
 | 4. Concurrent sessions | Resume from Sessions with two workers still running, preserve the original workspace, and interrupt only the requested Main or worker. |
 | 5. Transcript responsiveness | With 3,000 synthetic messages, resize while reading the oldest page. The regression counts wraps, rather than relying on a timer: only the viewport and the tail may be formatted. The footer indicates more content without counting every wrapped row. |
 
+### Additional regression cases
+
+- Open an unmounted Sessions list via Enter. Verify Main receives text, the list shows its unfocused hint and an existing Side draft stays unchanged. An unfocused rename must keep its draft without drawing a second cursor.
+- Refresh an empty list or reload a running target between paint and input. Old clicks and row shortcuts must not transfer to another instance. An unsaved title blocks remote exit.
+- Exercise a new question during a pending steer, an expired question during editing, and a delayed failure after replacement. Submit only the choice that has been painted for the current request.
+- Resize while reading a wrapped message. Roll a 500-line live history forward, then load full history. When the original adjacent lines identify a unique position, retain it. Repeated or missing pairs can only preserve the previous index.
+- Simulate a failed presentation, a replaced tmux pane and a changed server. Preserve launch diagnostics on a failed handshake and clear the pending marker on verified retry.
+
 Use the complete acceptance command for the sweep. The UI layer runs through real Pi in both regular and fullscreen tmux; focused tests also model stale history updates and editor ownership directly.

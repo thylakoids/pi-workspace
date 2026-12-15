@@ -134,3 +134,61 @@ test("resizing while scrolled far back does not reformat offscreen messages for 
   assert.match(draw(48), /msg 0\b/);
   assert.ok(wraps <= 16, "resize should rewrap only visible history and the tail; got " + wraps);
 });
+
+test("widening a wrapped message keeps its last row in view instead of skipping to the next message", () => {
+  const theme = { fg: (_: string, text: string) => text } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const items: ChatLine[] = [
+    { kind: "tool", text: "abcdefgh12345678" },
+    { kind: "tool", text: "next\nlast" },
+  ];
+  const draw = (width: number) => view.render(theme, width, 2, items, [], false);
+  assert.deepEqual(draw(8), ["next", "last"]);
+  view.scroll(-1);
+  assert.deepEqual(draw(8), ["12345678", "next"]);
+  assert.deepEqual(draw(16), ["abcdefgh12345678", "next"]);
+  assert.equal(view.hasMoreBelow, true);
+  items.push({ kind: "tool", text: "new" });
+  assert.deepEqual(draw(16), ["abcdefgh12345678", "next"]);
+});
+
+test("scrolling past leading empty placeholders on an exact fit stays at the tail", () => {
+  const theme = { fg: (_: string, text: string) => text } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const items: ChatLine[] = [
+    { kind: "assistant", text: "" },
+    { kind: "assistant", text: "  " },
+    { kind: "tool", text: "one\ntwo" },
+  ];
+  const draw = () => view.render(theme, 40, 2, items, [], false);
+  view.scroll(-view.page);
+  assert.deepEqual(draw(), ["one", "two"]);
+  assert.equal(view.hasMoreBelow, false);
+  items.push({ kind: "tool", text: "three" });
+  assert.deepEqual(draw(), ["two", "three"]);
+});
+
+test("a browsing anchor survives the rolling live agent history and the full history at completion", () => {
+  let wraps = 0;
+  const theme = { fg: (_: string, text: string) => { wraps++; return text; } } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const history: ChatLine[] = Array.from({ length: 504 }, (_, i) => ({ kind: "tool", text: "row " + i }));
+  const draw = (from: number, end: number) => {
+    const items = history.slice(from, end).map(line => ({ ...line }));
+    return view.render(theme, 40, 3, items, [], false);
+  };
+  view.scroll(-200);
+  const page = draw(0, 500);
+  assert.deepEqual(page, ["row 297", "row 298", "row 299"]);
+  wraps = 0;
+  assert.deepEqual(draw(4, 504), page);
+  assert.deepEqual(draw(0, 504), page);
+  assert.ok(wraps <= 12, "moving the history window should only wrap the viewport and tail");
+
+  // Repeated tool labels are common. A matching first line alone is not the anchor.
+  view.followTail();
+  history[298]!.text = history[297]!.text;
+  view.scroll(-200);
+  const repeated = draw(0, 500);
+  assert.deepEqual(draw(1, 501), repeated);
+});
