@@ -83,6 +83,13 @@ function harness(t: TestContext) {
     starts, procReads, signals, hooks, registry,
     registered: () => readRecord(registry, process.pid),
     async openTarget() {
+      // The production channel publishes once bind completes. Otherwise that
+      // late publication can reinsert Host Pi and make X hit the wrong row.
+      const deadline = Date.now() + 3000;
+      while (!readRecord(registry, process.pid)?.exitControl && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      assert.ok(readRecord(registry, process.pid)?.exitControl, "host exit channel did not register");
       removeRecord(registry, process.pid);
       writeRecord(registry, { pid: targetPid, processIdentity: targetIdentity, state: "idle", name: "Target Pi", cwd: dir, updatedAt: 1 });
       command = commands.get("sessions").handler("", context);

@@ -23,6 +23,7 @@ export class RightPanel {
   private readonly changed: () => void;
   private readonly createView: (submit: (s: string) => void) => ConversationView;
   private sideView: ConversationView;
+  private renderedView?: ConversationView;
   private readonly drafts = new Map<string, ConversationView>();
   private selected?: string;
   private selectedName?: string;
@@ -98,6 +99,7 @@ export class RightPanel {
   mount(close: () => void) { this.hiddenByCtrlD = 0; this.close = close; return this; }
   dispose() {
     this.close = undefined;
+    this.retainLayoutFor();
     this.pastedTo = undefined;
     this.setFocused(false);
     this.resetHistory();
@@ -404,6 +406,13 @@ export class RightPanel {
     return send + control + " · ⇧Tab list";
   }
 
+  private retainLayoutFor(view?: ConversationView) {
+    if (this.renderedView === view) return;
+    // Editors keep their drafts; only the visible thread keeps a wrapped transcript.
+    this.renderedView?.releaseHistoryLayout();
+    this.renderedView = view;
+  }
+
   render(theme: Theme, width: number, height: number): string[] {
     const inner = Math.max(1, width - 3);
     this.width = width;
@@ -440,6 +449,7 @@ export class RightPanel {
       info = [this.side.model ?? this.ctx.model?.id, this.side.thinking ?? this.ctx.thinkingLevel].filter(Boolean).join(" · ");
     }
     const room = height - lines.length - 2;
+    this.retainLayoutFor(room > 0 ? view : undefined);
     if (room > 0 && view) {
       const empty = agents ? [theme.fg("dim", this.loaded === "empty" ? "Loading…" : "No messages yet.")]
         : ["", theme.fg("muted", "Ask about this conversation."), "", theme.fg("dim", "Answers stay here.")];

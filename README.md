@@ -173,6 +173,8 @@ Idle 退出支持 macOS 和 Linux：更新后的目标 Pi 登记私有本地 soc
 |---|---|
 | `npm test` | 会话面板、子代理和工作流的默认测试 |
 | `npm run typecheck` | TypeScript 类型检查 |
+| `npm run test:acceptance` | 整体验收：单元、RPC、真实 tmux 界面及并行恢复 |
+| `npm run benchmark:latency` | 实测按键到终端输出延迟（合成历史，不调用模型） |
 | `npm run test:integration` | 真实 Pi RPC 进程和本地模拟模型，使用临时目录 |
 | `npm run test:package-install` | 打包、联网安装和离线重装验证 |
 | `npm run benchmark` | 会话面板性能基准 |
@@ -181,6 +183,8 @@ Idle 退出支持 macOS 和 Linux：更新后的目标 Pi 登记私有本地 soc
 [子代理与工作流测试](./docs/workflow-testing.md)还包括变异测试、运行时基准和 Linux 脚本。另见[合并前的面板测试记录](./docs/testing.md)。
 
 ### 可选的界面验证
+
+[整体验收矩阵与延迟口径](./docs/workspace-acceptance.md)。
 
 以下脚本使用独立的 tmux 服务和临时 Pi 环境。`check.py` 用本地模拟服务验证 Main、Side 与子代理的并发、交互和结果回传。`live-order.py` 验证跨窗口排序、焦点和 Closed 会话恢复。两者都不调用外部模型。
 

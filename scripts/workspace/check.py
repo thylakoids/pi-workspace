@@ -116,7 +116,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
     )
 )
 base = [
-    "pi",
+    os.environ.get("PI_TEST_PI", "pi"),
     "--offline",
     "--tools",
     "read,ls",
@@ -152,7 +152,7 @@ if variant == "stale-launcher":
     launcher = work / "old-launcher.mjs"
     # Load the real Node CLI without changing argv[1], then remove this entry
     # once Main and both workers are running (as after a launcher replacement).
-    launcher.write_text("import " + json.dumps(P(shutil.which("pi")).resolve().as_uri()) + ";\n")
+    launcher.write_text("import " + json.dumps(P(shutil.which(base[0])).resolve().as_uri()) + ";\n")
     base[:1] = [shutil.which("node"), str(launcher)]
 (agent / "settings.json").write_text(json.dumps({"tuiMode": mode, "defaultProvider": "localtest", "defaultModel": "test"}))
 
@@ -198,7 +198,9 @@ try:
         *base,
     )
     tm("set-option", "-s", "extended-keys", "on")
-    tm("set-option", "-s", "extended-keys-format", "csi-u")
+    # tmux 3.3 supports extended keys but not the configurable CSI-u wire format.
+    if "extended-keys-format " in tm("show-options", "-s"):
+        tm("set-option", "-s", "extended-keys-format", "csi-u")
     wait(lambda s: "auto" in s)
     tm("send-keys", "Right", "MAIN_IDLE" if variant else "MAIN_HELD", "Enter")
     if variant:

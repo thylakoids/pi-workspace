@@ -17,6 +17,8 @@
     "benchmark": "node --experimental-strip-types scripts/benchmark.ts",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"extension/**\" test/*.test.ts test/test.ts",
     "typecheck": "tsc --project tsconfig.json",
+    "test:acceptance": "bash scripts/workspace/acceptance.sh",
+    "benchmark:latency": "python3 scripts/workspace/latency.py",
     "test:integration": "node --test --test-concurrency=1 test/integration/*.test.ts",
     "test:package-install": "node --test test/packaging/install.test.ts"
   },

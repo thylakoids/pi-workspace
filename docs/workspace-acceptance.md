@@ -1,0 +1,30 @@
+# Workspace acceptance
+
+Run `npm ci` and `npm run test:acceptance` with Pi, tmux and Python 3 on PATH. Use `npm run test:acceptance -- core` or `-- ui` to run one layer. The test runner reports versions; the real-terminal tests need tmux 3.3 or later. All provider calls use loopback fixtures, with disposable agent directories and tmux servers. `npm run test:package-install` is a separate, network-enabled clean package install and offline reinstall check.
+
+| Flow | Checks |
+| --- | --- |
+| Main, Sessions, Side, Agents | Up/down and history, text entry, key release/repeat, paste, mouse focus and drag, narrow/wide reflow, drafts, confirm dialogs, closing/reopening without stale focus |
+| Sessions | Search and invalid patterns, rename, move between independent live panes, in-place and parallel Closed resume, preserve drafts and active workers, stale launcher, safe exit/reload |
+| Agents and Side | Concurrent streams, hidden completion, results delivered once, stop/steer/resume, questions and cancellations, stale results, branch/reset and original-session isolation |
+| Workflow | Journal/recovery, retry and caching, parallel/nested execution, review gates and timeouts, worktree/cleanup paths; kernel-dependent verification is a separate Linux test target |
+| Package | Tarball install, offline reinstall, official Pi startup |
+
+## Input latency with long histories
+
+`npm run benchmark:latency -- --mode fullscreen` (or `--mode regular`) measures from a key sequence written to a real Pi PTY until the text appears in its output. It inserts synthetic conversation history into the production conversation renderer, with Sessions docked. The benchmark does not time provider/network response, physical keyboard input, SSH latency or screen drawing by the terminal emulator. Hardware, terminal mode, and fixture must match when comparing versions. The automated regression test counts work rather than failing on arbitrary machine-dependent timing thresholds.
+
+Initial A/B, Mac M4 Pro, Pi 1.10.0, 24 measured samples per case after warmup, 3,000 messages:
+
+| Mode | Previous p50 / p95 | Cached layout p50 / p95 |
+| --- | ---: | ---: |
+| Fullscreen | 75.7 / 88.1 ms | 2.6 / 9.5 ms |
+| Regular | 38.7 / 44.4 ms | 2.5 / 9.0 ms |
+
+The old implementation formatted the unchanged transcript on every redraw. The new implementation keeps the wrapped prefix, reformats only changed content, and releases that layout when the pane switches conversations or closes. Changing the width or theme triggers a new layout; scrolling and draft behavior are preserved.
+
+## Verified in this pass
+
+- macOS ARM64, Pi 1.10.0, tmux 3.8: 597 unit assertions passed (6 skipped by the default suite); the separately enabled live exit check, RPC integration, clean package install and both TUI modes passed.
+- Linux ARM64, Pi 1.10.0 standalone, tmux 3.3a: both TUI modes, concurrent worker flows, live and Closed-session switches, and the focused Linux exit regression passed. The full Linux workflow sandbox suite was **not certified**: the standard container denied the user namespace required by bubblewrap. This is distinct from the UI test result.
+- Not covered: a real remote provider round trip, physical keyboard input on Windows, and the user's own terminal and SSH path.

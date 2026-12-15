@@ -100,7 +100,7 @@ def spawn(name):
         "57",
         "-c",
         str(d),
-        "pi",
+        os.environ.get("PI_TEST_PI", "pi"),
         "--offline",
         "-ne",
         "-ns",

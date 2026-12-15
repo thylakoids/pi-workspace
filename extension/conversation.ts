@@ -10,6 +10,11 @@ export class ConversationView {
   page = 1;
   private following = true;
   private markdown = new WeakMap<ChatLine, { source: string; block: Markdown }>();
+  private layout?: {
+    theme: Theme; width: number; body: string[];
+    rows: Array<ChatLine & { start: number }>;
+  };
+
 
   constructor(tui: TUI, theme: Theme, submit: (text: string) => void) {
     this.editor = new Editor(tui, {
@@ -25,7 +30,14 @@ export class ConversationView {
   }
   get hasDraft() { return Boolean(this.editor.getText()); }
   get remaining() { return this.limit - this.top; }
-  invalidate() { this.editor.invalidate(); this.markdown = new WeakMap(); }
+  invalidate() {
+    this.editor.invalidate();
+    this.releaseHistoryLayout();
+  }
+  releaseHistoryLayout() {
+    this.markdown = new WeakMap();
+    this.layout = undefined;
+  }
   scroll(delta: number) {
     this.top = Math.max(0, Math.min(this.limit, this.top + delta));
     this.following = this.top === this.limit;
@@ -49,14 +61,36 @@ export class ConversationView {
     return wrapTextWithAnsi(theme.fg(color, text), width);
   }
 
-  render(theme: Theme, width: number, height: number, messages: ChatLine[], empty: string[], compose: boolean) {
-    const editor = compose ? this.editor.render(width) : [];
-    const body: string[] = [];
-    for (const line of messages) {
+  /** Keep the wrapped prefix: an editor keystroke shouldn't lay out the whole transcript. */
+  private history(theme: Theme, width: number, messages: ChatLine[]) {
+    if (this.layout?.width !== width || this.layout.theme !== theme) {
+      this.layout = { theme, width, body: [], rows: [] };
+    }
+    const { body, rows } = this.layout;
+    let shared = 0;
+    while (shared < rows.length && shared < messages.length) {
+      const before = rows[shared]!, after = messages[shared]!;
+      // RPC can recreate objects; streams can mutate the last object in place.
+      if (before.kind !== after.kind || before.text !== after.text) break;
+      shared++;
+    }
+    if (shared < rows.length) {
+      body.length = rows[shared]!.start;
+      rows.length = shared;
+    }
+    for (let i = shared; i < messages.length; i++) {
+      const line = messages[i]!;
+      rows.push({ kind: line.kind, text: line.text, start: body.length });
       if (body.length && line.kind !== "tool") body.push("");
       for (const part of this.message(line, theme, width)) body.push(part);
     }
-    if (!body.length) body.push(...empty);
+    return body;
+  }
+
+  render(theme: Theme, width: number, height: number, messages: ChatLine[], empty: string[], compose: boolean) {
+    const editor = compose ? this.editor.render(width) : [];
+    const history = this.history(theme, width, messages);
+    const body = history.length ? history : empty;
     const room = Math.max(0, height - editor.length);
     this.page = Math.max(1, room - 1);
     this.limit = Math.max(0, body.length - room);
