@@ -556,3 +556,152 @@ test("a late reply failure leaves the next prompt and its draft alone", async t 
   assert.doesNotMatch(frame, /old-answer|expired first/);
   assert.deepEqual(calls, [["notify", "Error: expired first"]]);
 });
+
+test("a wrapped selection keeps its marker and the full option remains readable in a short pane", t => {
+  const { panel, agents, calls } = mount();
+  t.after(() => panel.dispose());
+  const option = "Local only " + "长选项文字 ".repeat(28) + "end-of-option";
+  agents.rows[0]!.question = { id: "long", method: "select", title: "Scope?", options: ["no", option, "other"] };
+  panel.show("agents", "alpha");
+  const paint = () => stripTerminalSequences(panel.render(theme, 32, 12).join("\n"));
+  panel.handleInput("\x1b[B");
+  for (const height of [7, 8, 11, 14]) {
+    const lines = panel.render(theme, 32, height);
+    assert.match(lines.join("\n"), /❯ Local only/);
+    assert.ok(lines.every(line => visibleWidth(line) <= 32));
+  }
+  assert.match(paint(), /end-of-option/);
+  panel.handleInput("\x1b[5~");
+  assert.match(paint(), /长选项文字[\s\S]*More below/);
+  panel.handleInput("\r"); panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(paint(), /❯ Local only/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "long", option]]);
+});
+
+test("a failed send restores the draft before accepting a retry", async t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  agents.feed!.send = async (_id, text) => { calls.push(text); throw new Error("failed"); };
+  panel.handleInput("\r"); panel.handleInput("retry"); panel.handleInput("\r");
+  await new Promise(resolve => setImmediate(resolve));
+  panel.handleInput("\r");
+  assert.deepEqual(calls, ["retry"]);
+  assert.match(render(), /retry/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, ["retry", "retry"]);
+});
+
+test("reopening a worker from the list cannot submit a hidden draft on a second Enter", t => {
+  const { panel, calls, render } = mount();
+  t.after(() => panel.dispose());
+  panel.handleInput("\r");
+  panel.handleInput("saved");
+  panel.handleInput("\x1b[Z");
+  assert.doesNotMatch(render(), /saved/);
+  panel.handleInput("\r"); panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /saved/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "saved", false]]);
+});
+
+test("a replacement launch cannot receive the previous worker's stop keys before repaint", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  render();
+  agents.rows[0] = { ...row("replacement"), name: "alpha" };
+  panel.update();
+  panel.handleInput("x"); panel.handleInput("x");
+  assert.deepEqual(calls, []);
+  render();
+  panel.handleInput("x"); panel.handleInput("x");
+  assert.deepEqual(calls, [["stop", "replacement"]]);
+});
+
+test("rapid Enter cannot submit a prefilled editor before it has been displayed", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "edit", method: "editor", title: "Review", message: "prefilled" };
+  panel.update();
+  panel.handleInput("\r"); panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /prefilled/);
+  assert.doesNotMatch(panel.render(theme, 46, 7).join("\n"), /prefilled/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /prefilled/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "edit", "prefilled"]]);
+});
+
+test("expiry followed by a burst of typing cannot stop the agent or hide the list before repaint", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "ask", method: "input", title: "Scope?" };
+  panel.show("agents", "alpha");
+  assert.match(render(), /Scope/);
+  delete agents.rows[0]!.question;
+  panel.update();
+  for (const key of ["x", "x", "q"]) panel.handleInput(key);
+  assert.deepEqual(calls, []);
+  assert.match(render(), /Enter chat/);
+  panel.handleInput("q");
+  assert.deepEqual(calls, ["hide"]);
+});
+
+test("typing into an expired question cannot stop a replacement launch before repaint", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "old", method: "input", title: "Scope?" };
+  panel.show("agents", "alpha");
+  assert.match(render(), /Scope/);
+  agents.rows[0] = { ...row("replacement"), name: "alpha" };
+  panel.update();
+  panel.handleInput("x"); panel.handleInput("x");
+  assert.deepEqual(calls, []);
+});
+
+test("rapid Enter after an answer cannot submit a worker draft still covered by the approval", async t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  const alpha = agents.rows[0]!;
+  panel.show("agents", "alpha");
+  panel.handleInput("worker-draft");
+  alpha.question = { id: "approve", method: "confirm", title: "Proceed?" };
+  panel.update(); panel.handleInput("\r");
+  assert.match(render(), /❯ Deny/);
+  agents.feed!.respond = async (...args) => { calls.push(args); delete alpha.question; };
+  panel.handleInput("\r");
+  await new Promise(resolve => setImmediate(resolve));
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "approve", false]]);
+  assert.doesNotMatch(panel.render(theme, 46, 7).join("\n"), /worker-draft/);
+  panel.handleInput("\x03");
+  assert.ok(panel.hasDraft);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "approve", false]]);
+  assert.match(render(), /worker-draft/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "approve", false], ["alpha", "worker-draft", false]]);
+});
+
+test("a replacement prompt cannot turn Ctrl+C for the displayed reply into a stop", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  const alpha = agents.rows[0]!;
+  alpha.question = { id: "first", method: "input", title: "First?" };
+  panel.show("agents", "alpha");
+  panel.handleInput("old-draft");
+  assert.match(render(), /old-draft/);
+  alpha.question = { id: "second", method: "confirm", title: "Second?" };
+  panel.update();
+  panel.handleInput("\x03"); panel.handleInput("\x03");
+  assert.deepEqual(calls, []);
+  panel.handleInput("\r"); panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /❯ Deny/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "second", false]]);
+});

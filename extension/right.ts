@@ -1,5 +1,5 @@
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, visibleWidth, type TUI } from "@earendil-works/pi-tui";
+import { isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
 import { active, agentStatus, type Agents, type AgentRow } from "./agents.ts";
 import { isFocusToggle } from "./editor.ts";
 import { ConversationView } from "./conversation.ts";
@@ -31,6 +31,8 @@ export class RightPanel {
   private selectedName?: string;
   private selectedSession?: string;
   private showingQuestion = false;
+  private staleTarget = false;
+  private unseenDraft?: ConversationView;
   private readonly answers = new Map<string, Reply>();
   private detail = false;
   private first = 0;
@@ -76,6 +78,7 @@ export class RightPanel {
   private get sending() { return !!this.selected && this.pending.has(this.reply ?? this.selected); }
   private get row() { return this.agents.rows.find(row => row.id === this.selected); }
   private get expiredQuestion() { return this.showingQuestion && !this.row?.question; }
+  private get questionChanged() { return this.expiredQuestion || (this.replying && !this.reply); }
   private get reply() {
     const reply = this.replying;
     return reply && reply.id === this.selected && reply.requestId === this.row?.question?.id ? reply : undefined;
@@ -124,6 +127,7 @@ export class RightPanel {
   }
   show(tab: Tab, name?: string) {
     this.hits.clear();
+    this.staleTarget = false;
     this.tab = tab;
     this.replying = undefined;
     this.confirm = undefined;
@@ -166,6 +170,7 @@ export class RightPanel {
     for (const [id, reply] of this.answers) {
       if (!this.agents.rows.some(row => row.id === id && row.question?.id === reply.requestId)) this.answers.delete(id);
     }
+    if (this.questionChanged) this.staleTarget = true;
     // Esc defers a question. Its expiry must still leave the worker draft untouched.
     if (this.expiredQuestion && !(this.replying && this.pending.has(this.replying))) this.detail = false;
     this.showingQuestion = Boolean(this.detail && this.row?.question);
@@ -174,6 +179,7 @@ export class RightPanel {
     if (!this.close) return;
     if (this.tab === "agents") {
       if (!this.row) {
+        if (this.selected) this.staleTarget = true;
         const replacement = this.agents.rows.find(r => r.name === this.selectedName);
         const resumed = replacement?.sessionId && replacement.sessionId === this.selectedSession;
         this.choose(replacement ?? this.preferred(), Boolean(resumed && this.detail && this.sending));
@@ -215,7 +221,10 @@ export class RightPanel {
     this.error = "";
     try { await run(); }
     catch (error) {
-      if (draft && text && !draft.hasDraft) draft.editor.setText(text);
+      if (draft && text && !draft.hasDraft) {
+        draft.editor.setText(text);
+        if (draft === this.composer) this.unseenDraft = draft;
+      }
       if (this.close && this.tab === "agents" && target === (this.reply ?? this.selected)) this.error = String(error);
       else if (this.agents.feed) this.ctx.ui.notify(String(error), "error");
     } finally { this.pending.delete(target); this.update(); }
@@ -238,6 +247,8 @@ export class RightPanel {
     }
     reply.index = 0;
     reply.paintedChoice = undefined;
+    this.unseenDraft = reply.input.hasDraft ? reply.input : undefined;
+    this.staleTarget = false;
     reply.input.followTail();
     this.replying = reply;
     this.showingQuestion = true;
@@ -251,6 +262,7 @@ export class RightPanel {
       if (this.replying === reply) {
         this.replying = undefined;
         this.showingQuestion = false;
+        this.staleTarget = true;
       }
     }, typeof value === "string" ? value : undefined);
   }
@@ -268,9 +280,10 @@ export class RightPanel {
     this.choose(rows[Math.max(0, Math.min(rows.length - 1, i + delta))], false);
     this.update();
   }
-  private openSelected(row: AgentRow) {
+  private openSelected(row: AgentRow, answer = true) {
     this.detail = true;
-    if (row.question) this.startReply(row);
+    if (answer && row.question) this.startReply(row);
+    else if (this.composer?.hasDraft) this.unseenDraft = this.composer;
   }
 
   clickTarget(_x: number, y: number) {
@@ -304,27 +317,30 @@ export class RightPanel {
         if (!focusOnly) this.openSelected(row);
         this.update();
       }
-    } else if (!focusOnly && this.tab === "agents" && this.row) this.detail = true;
+    } else if (!focusOnly && this.tab === "agents" && this.row && !this.detail) this.openSelected(this.row, false);
   }
 
   handleInput(data: string) {
     if (isKeyRelease(data)) return;
     const paste = this.pastedTo !== undefined || data.includes("\x1b[200~");
     // The feed publishes rows before the coalesced update. Don't reinterpret a stale key.
-    if (this.tab === "agents" && (this.expiredQuestion || (this.replying && !this.reply))) {
+    if (this.tab === "agents" && this.questionChanged) {
       this.update();
       if (!paste) return;
     }
     const view = this.view, composer = this.composer;
     if (paste) {
       this.confirm = undefined;
-      if (this.pastedTo === undefined) this.pastedTo = composer ?? null;
+      if (this.pastedTo === undefined) this.pastedTo = this.tab === "agents" && this.staleTarget ? null : composer ?? null;
       this.pastedTo?.editor.handleInput(data);
       if (data.includes("\x1b[201~")) this.pastedTo = undefined;
       return;
     }
     const row = this.row;
     const enter = matchesKey(data, "return");
+    // Until repaint, a burst intended for the previous task or prompt may only open a view.
+    if (this.tab === "agents" && this.staleTarget && !(enter && (!this.detail || row?.question))) return;
+    if (composer && composer === this.unseenDraft && (enter || matchesKey(data, "ctrl+c"))) return;
     if (isKeyRepeat(data) && (enter || matchesKey(data, "tab") || matchesKey(data, "shift+tab"))) return;
     if (isFocusToggle(data)) { if (!isKeyRepeat(data)) this.main(); return; }
     if (matchesKey(data, "escape")) {
@@ -510,7 +526,13 @@ export class RightPanel {
           messages.push({ kind: "tool", text: "↑↓  " + (i + 1) + "/" + choices.length });
           for (const [offset, option] of choices.slice(first, first + count).entries()) {
             const selected = first + offset === i;
-            const label = selected ? clean(option) : truncateToWidth(clean(option), Math.max(1, inner - 2), "…");
+            let label = clean(option);
+            // A tall option can push its own marker above the viewport. Keep the
+            // full text scrollable above a compact selection in that case.
+            const space = room - (count - offset - 1);
+            const overflow = selected && visibleWidth(label) + 2 > inner && wrapTextWithAnsi("❯ " + label, inner).length > space;
+            if (overflow) messages.splice(1, 0, { kind: "tool", text: label });
+            if (!selected || overflow) label = truncateToWidth(label, Math.max(1, inner - 2), "…");
             messages.push({ kind: "tool", text: (selected ? "❯ " : "  ") + label });
           }
         }
@@ -518,6 +540,9 @@ export class RightPanel {
       lines.push(...view.render(theme, inner, room, messages, empty, compose));
       if (view.hasMoreBelow) info = choices && reply ? "↓ More below · Enter to show choices" : "↓ More below";
     }
+    this.staleTarget = false;
+    // The editor's last row is its border. One row cannot show the draft.
+    this.unseenDraft = agents && room < 2 ? composer : undefined;
     // followTail schedules the reveal. Only a new frame can make the choices visible.
     if (reply && choices) reply.paintedChoice = room > 0 && !reply.input.hasMoreBelow ? reply.index : undefined;
     while (lines.length < height - 2) lines.push("");
