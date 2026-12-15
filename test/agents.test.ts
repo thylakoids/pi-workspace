@@ -37,7 +37,8 @@ function mount() {
   agents.feed = { history: async () => [], respond: async (...args: unknown[]) => { calls.push(args); },
     send: async (...args: unknown[]) => { calls.push(args); },
     interrupt: async (id: string) => { calls.push(["stop", id]); } } as AgentFeed;
-  const panel = new RightPanel({ terminal: { rows: 32, columns: 140 }, requestRender() {} } as any, theme, {} as any,
+  const ctx = { ui: { notify: (message: string) => calls.push(["notify", message]) } };
+  const panel = new RightPanel({ terminal: { rows: 32, columns: 140 }, requestRender() {} } as any, theme, ctx as any,
     { lines: [] } as any, agents, () => {}, () => {});
   panel.mount(() => { calls.push("hide"); panel.dispose(); }).show("agents");
   panel.setFocused(true);
@@ -64,6 +65,7 @@ test("switching tasks keeps drafts separate and stale approvals cannot answer a 
   alpha.question = { ...alpha.question, id: "q2" };
   panel.update(); key("\r");
   assert.deepEqual(calls, []);
+  assert.match(render(), /❯ Deny/);
   key("\r");
   assert.deepEqual(calls, [["alpha", "q2", false]]);
 });
@@ -237,6 +239,12 @@ test("Main widget clicks follow the painted launch, including waiting-first and 
   mouse("press"); mouse("drag"); mouse("click");
   mouse("press", 1, "right"); mouse("click", 1, "right");
   mouse("press");
+  agents.rows[1] = { ...waiting, question: { id: "new-question", method: "confirm", title: "Allow?" } };
+  mouse("click");
+  assert.deepEqual(opened, ["approval", undefined], "an unseen question cannot inherit the old status click");
+  agents.updateWidget(ui);
+  widget.render(60);
+  mouse("press");
   agents.rows[1] = { ...waiting, id: "replacement" };
   agents.updateWidget(ui);
   mouse("click"); // Same name, new launch, no repaint yet.
@@ -372,6 +380,19 @@ test("opening a named waiting agent jumps straight to the same confirmation as a
   assert.deepEqual(calls, [], "jumping to a prompt never responds");
 });
 
+test("a new approval cannot submit Allow before its selected option has been displayed", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "confirm", method: "confirm", title: "Proceed?" };
+  panel.show("agents", "alpha");
+  panel.handleInput("\x1b[B");
+  panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /❯ Allow/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "confirm", true]]);
+});
+
 test("Enter first reveals the choice when reading scrolled approval details", t => {
   const { panel, agents, render, calls } = mount();
   t.after(() => panel.dispose());
@@ -385,7 +406,153 @@ test("Enter first reveals the choice when reading scrolled approval details", t 
   assert.doesNotMatch(render(), /❯ Allow/);
   panel.handleInput("\r");
   assert.deepEqual(calls, [], "a confirmation must not be submitted while the choice is offscreen");
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [], "the choice is still offscreen until the next paint");
   assert.match(render(), /❯ Allow/);
   panel.handleInput("\r");
   assert.deepEqual(calls, [["alpha", "long", true]]);
+});
+
+test("a pending steer can receive preflight answers, each submitted only once", async t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  const sent = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<void>();
+  agents.feed!.send = () => sent.promise;
+  agents.feed!.respond = async (...args) => {
+    calls.push(args);
+    if (args[1] === "first") await first.promise;
+  };
+  const key = (k: string) => panel.handleInput(k);
+  const alpha = agents.rows[0]!;
+  key("\r"); key("instruction"); key("\r");
+  alpha.question = { id: "first", method: "confirm", title: "Proceed?" };
+  panel.update(); key("\r");
+  assert.match(render(), /❯ Deny/);
+  key("\r"); key("\r");
+  assert.deepEqual(calls, [["alpha", "first", false]]);
+  alpha.question = { id: "second", method: "input", title: "Scope?" };
+  panel.update(); key("\r"); key("local"); key("\r");
+  assert.deepEqual(calls, [["alpha", "first", false], ["alpha", "second", "local"]]);
+  delete alpha.question;
+  first.resolve(); sent.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(render(), /Sending/);
+});
+
+test("deferring a question with Esc still protects the worker draft when the question expires", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  panel.show("agents", "alpha");
+  panel.handleInput("private-draft");
+  const alpha = agents.rows[0]!;
+  alpha.question = { id: "short", method: "input", title: "Scope?" };
+  panel.update(); panel.handleInput("\r"); panel.handleInput("\x1b");
+  assert.match(render(), /Enter to answer/);
+  delete alpha.question;
+  panel.update(); panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /private-draft/);
+});
+
+test("a prompt expiring before the coalesced update cannot redirect Ctrl+C to the worker draft", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  panel.show("agents", "alpha");
+  panel.handleInput("private-draft");
+  const alpha = agents.rows[0]!;
+  alpha.question = { id: "short", method: "confirm", title: "Proceed?" };
+  panel.update(); panel.handleInput("\r");
+  assert.match(render(), /❯ Deny/);
+  delete alpha.question;
+  panel.handleInput("\x03");
+  panel.update(); panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /private-draft/);
+});
+
+test("a keystroke meant for an expired answer editor cannot activate list shortcuts", t => {
+  const { panel, agents, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "short", method: "input", title: "Scope?" };
+  panel.show("agents", "alpha");
+  delete agents.rows[0]!.question;
+  panel.handleInput("q");
+  assert.deepEqual(calls, []);
+});
+
+test("a same-name replacement during a send cannot inherit the open composer", async t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  const sent = Promise.withResolvers<void>();
+  agents.feed!.send = async (id, text) => { calls.push([id, text]); await sent.promise; };
+  agents.rows[0]!.sessionId = "original";
+  panel.show("agents", "alpha");
+  panel.handleInput("one"); panel.handleInput("\r");
+  agents.rows[0] = { ...row("new"), name: "alpha", sessionId: "different" };
+  panel.update();
+  panel.handleInput("two"); panel.handleInput("\r");
+  sent.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [["alpha", "one"]]);
+  assert.doesNotMatch(render(), /two/);
+});
+
+test("painted agent hits cannot install an approval behind Side after a tab switch", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[1]!.question = { id: "q", method: "confirm", title: "Continue?" };
+  panel.update();
+  const y = render().split("\n").findIndex(line => line.includes("beta"));
+  panel.pointer(4, 0);
+  panel.pointer(6, y);
+  panel.handleInput("\x03");
+  assert.equal(panel.tab, "side");
+  assert.deepEqual(calls, []);
+});
+
+test("resizing an approval below the space for choices blocks Enter until they are visible", t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "confirm", method: "confirm", title: "Proceed?" };
+  panel.show("agents", "alpha");
+  panel.handleInput("\x1b[B");
+  assert.doesNotMatch(panel.render(theme, 46, 6).join("\n"), /Allow/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.match(render(), /❯ Allow/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "confirm", true]]);
+});
+
+test("failed select answers never create invisible text drafts", async t => {
+  const { panel, agents, render } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "choice", method: "select", title: "Which?", options: ["red", "blue"] };
+  agents.feed!.respond = async () => { throw new Error("delivery failed"); };
+  panel.show("agents", "alpha");
+  assert.match(render(), /❯ red/);
+  panel.handleInput("\r");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(render(), /delivery failed/);
+  assert.equal(panel.hasDraft, false);
+});
+
+test("a late reply failure leaves the next prompt and its draft alone", async t => {
+  const { panel, agents, calls, render } = mount();
+  t.after(() => panel.dispose());
+  const first = Promise.withResolvers<void>();
+  agents.feed!.respond = () => first.promise;
+  const alpha = agents.rows[0]!;
+  alpha.question = { id: "first", method: "input", title: "First?" };
+  panel.show("agents", "alpha");
+  panel.handleInput("old-answer"); panel.handleInput("\r");
+  alpha.question = { ...alpha.question, id: "next", title: "Next?" };
+  panel.update(); panel.handleInput("\r"); panel.handleInput("new-draft");
+  first.reject(new Error("expired first"));
+  await new Promise(resolve => setImmediate(resolve));
+  const frame = render();
+  assert.match(frame, /new-draft[\s\S]*Enter reply/);
+  assert.doesNotMatch(frame, /old-answer|expired first/);
+  assert.deepEqual(calls, [["notify", "Error: expired first"]]);
 });

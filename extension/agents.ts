@@ -72,7 +72,7 @@ export class Agents {
         this.removeWidget = () => ui.setWidget("subagent-status", undefined);
         let shown: AgentRow[] = [];
         // A border opens the list (null). An absent or cancelled press opens nothing.
-        let pressed: string | null | undefined;
+        let pressed: { id: string; question?: string } | null | undefined;
         return {
           render: width => {
             const frame = renderAgentStatus(theme, this.live, width, tui.terminal.rows);
@@ -81,18 +81,18 @@ export class Agents {
           },
           handleMouse: event => {
             // Pi supplies widget-local coordinates and emits click only for a stationary press/release.
-            const id = shown[event.y - 1]?.id ?? null;
+            const hit = shown[event.y - 1];
             if (event.type === "press") {
-              pressed = event.button === "left" ? id : undefined;
+              pressed = event.button !== "left" ? undefined : hit ? { id: hit.id, question: hit.question?.id } : null;
               if (pressed !== undefined) return { handled: true };
             }
             if (event.type === "drag") pressed = undefined;
             if (event.type !== "click") return;
             const target = pressed;
             pressed = undefined;
-            if (target !== id) return;
-            const row = this.rows.find(r => r.id === id);
-            if (id === null || (row && active(row))) this.show?.(row?.name);
+            if (target === undefined || target?.id !== hit?.id || target?.question !== hit?.question?.id) return;
+            const row = this.rows.find(r => r.id === target?.id);
+            if (!target || (row && active(row) && row.question?.id === target.question)) this.show?.(row?.name);
             return { handled: true };
           },
           invalidate() { pressed = undefined; },

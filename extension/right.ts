@@ -10,7 +10,7 @@ import type { ChatLine } from "./types.ts";
 export type Tab = "side" | "agents";
 type Hit = { id: string; questionId?: string };
 const draftKey = (row: AgentRow) => row.sessionId ? "session:" + row.sessionId : "launch:" + row.id;
-type Reply = { id: string; requestId: string; index: number; input: ConversationView };
+type Reply = { id: string; requestId: string; index: number; input: ConversationView; paintedChoice?: number };
 const optionsFor = (q: AgentRow["question"]) => q?.method === "confirm" ? ["Deny", "Allow"] : q?.options;
 
 /** One sidebar per Main. Never bind an in-progress gesture or an approval to a new launch. */
@@ -29,6 +29,8 @@ export class RightPanel {
   private readonly drafts = new Map<string, ConversationView>();
   private selected?: string;
   private selectedName?: string;
+  private selectedSession?: string;
+  private showingQuestion = false;
   private readonly answers = new Map<string, Reply>();
   private detail = false;
   private first = 0;
@@ -37,7 +39,8 @@ export class RightPanel {
   private lines: ChatLine[] = [];
   private loaded: "empty" | "live" | "terminal" = "empty";
   private reading?: { dirty: boolean };
-  private readonly pending = new Set<string>();
+  // A steer may need one or more dialog responses before the RPC can acknowledge it.
+  private readonly pending = new Set<string | Reply>();
   private error = "";
   private confirm?: string;
   private replying?: Reply;
@@ -70,8 +73,9 @@ export class RightPanel {
       this.agents.rows.some(row => this.drafts.get(draftKey(row))?.hasDraft);
   }
   get visible() { return Boolean(this.close); }
-  private get sending() { return !!this.selected && this.pending.has(this.selected); }
+  private get sending() { return !!this.selected && this.pending.has(this.reply ?? this.selected); }
   private get row() { return this.agents.rows.find(row => row.id === this.selected); }
+  private get expiredQuestion() { return this.showingQuestion && !this.row?.question; }
   private get reply() {
     const reply = this.replying;
     return reply && reply.id === this.selected && reply.requestId === this.row?.question?.id ? reply : undefined;
@@ -119,6 +123,7 @@ export class RightPanel {
     for (const reply of this.answers.values()) reply.input.invalidate();
   }
   show(tab: Tab, name?: string) {
+    this.hits.clear();
     this.tab = tab;
     this.replying = undefined;
     this.confirm = undefined;
@@ -150,7 +155,9 @@ export class RightPanel {
     }
     this.confirm = undefined;
     this.detail = detail && !!row;
+    this.showingQuestion = false;
     if (row) {
+      this.selectedSession = row.sessionId;
       const key = draftKey(row);
       if (!this.drafts.has(key)) this.drafts.set(key, this.createView(text => this.send(key, text)));
     }
@@ -159,17 +166,17 @@ export class RightPanel {
     for (const [id, reply] of this.answers) {
       if (!this.agents.rows.some(row => row.id === id && row.question?.id === reply.requestId)) this.answers.delete(id);
     }
-    if (this.replying && !this.reply) {
-      // An expired prompt must not turn the next Enter into a send to the worker.
-      if (!this.sending && !this.row?.question) this.detail = false;
-      this.replying = undefined;
-    }
+    // Esc defers a question. Its expiry must still leave the worker draft untouched.
+    if (this.expiredQuestion && !(this.replying && this.pending.has(this.replying))) this.detail = false;
+    this.showingQuestion = Boolean(this.detail && this.row?.question);
+    if (this.replying && !this.reply) this.replying = undefined;
     if (this.confirm && (!this.row || !active(this.row))) this.confirm = undefined;
     if (!this.close) return;
     if (this.tab === "agents") {
       if (!this.row) {
         const replacement = this.agents.rows.find(r => r.name === this.selectedName);
-        this.choose(replacement ?? this.preferred(), Boolean(replacement && this.detail && this.sending));
+        const resumed = replacement?.sessionId && replacement.sessionId === this.selectedSession;
+        this.choose(replacement ?? this.preferred(), Boolean(resumed && this.detail && this.sending));
       }
       void this.load();
     }
@@ -200,17 +207,18 @@ export class RightPanel {
       }
     }
   }
-  private async action(id: string, run: () => Promise<void>, text?: string) {
-    if (this.pending.has(id) || this.selected !== id) return;
-    const draft = this.view;
-    this.pending.add(id);
+  private async action(target: string | Reply, run: () => Promise<void>, text?: string) {
+    const id = typeof target === "string" ? target : target.id;
+    if (this.pending.has(target) || this.selected !== id) return;
+    const draft = this.composer;
+    this.pending.add(target);
     this.error = "";
     try { await run(); }
     catch (error) {
       if (draft && text && !draft.hasDraft) draft.editor.setText(text);
-      if (this.close && this.tab === "agents" && id === this.selected) this.error = String(error);
+      if (this.close && this.tab === "agents" && target === (this.reply ?? this.selected)) this.error = String(error);
       else if (this.agents.feed) this.ctx.ui.notify(String(error), "error");
-    } finally { this.pending.delete(id); this.update(); }
+    } finally { this.pending.delete(target); this.update(); }
   }
   private send(key: string, text: string) {
     const row = this.row, feed = this.agents.feed;
@@ -229,16 +237,21 @@ export class RightPanel {
       this.answers.set(row.id, reply);
     }
     reply.index = 0;
+    reply.paintedChoice = undefined;
     reply.input.followTail();
     this.replying = reply;
+    this.showingQuestion = true;
   }
   private answer(value: string | boolean | null) {
     const reply = this.reply, feed = this.agents.feed;
     if (!reply || !feed) return;
-    void this.action(reply.id, async () => {
+    void this.action(reply, async () => {
       await feed.respond(reply.id, reply.requestId, value);
       if (this.answers.get(reply.id) === reply) this.answers.delete(reply.id);
-      if (this.replying === reply) this.replying = undefined;
+      if (this.replying === reply) {
+        this.replying = undefined;
+        this.showingQuestion = false;
+      }
     }, typeof value === "string" ? value : undefined);
   }
   private stop() {
@@ -296,8 +309,14 @@ export class RightPanel {
 
   handleInput(data: string) {
     if (isKeyRelease(data)) return;
+    const paste = this.pastedTo !== undefined || data.includes("\x1b[200~");
+    // The feed publishes rows before the coalesced update. Don't reinterpret a stale key.
+    if (this.tab === "agents" && (this.expiredQuestion || (this.replying && !this.reply))) {
+      this.update();
+      if (!paste) return;
+    }
     const view = this.view, composer = this.composer;
-    if (this.pastedTo !== undefined || data.includes("\x1b[200~")) {
+    if (paste) {
       this.confirm = undefined;
       if (this.pastedTo === undefined) this.pastedTo = composer ?? null;
       this.pastedTo?.editor.handleInput(data);
@@ -356,7 +375,6 @@ export class RightPanel {
     if (this.tab === "agents") {
       if (!row) return;
       const q = row.question;
-      if (this.replying && !this.reply) { this.update(); return; }
       if (this.replying && q) {
         const choices = optionsFor(q);
         if (choices?.length) {
@@ -366,7 +384,7 @@ export class RightPanel {
             this.replying.input.followTail();
           }
           if (enter) {
-            if (this.replying.input.hasMoreBelow) this.replying.input.followTail();
+            if (this.replying.paintedChoice !== this.replying.index) this.replying.input.followTail();
             else this.answer(q.method === "confirm" ? this.replying.index === 1 : choices[this.replying.index]!);
           }
           return;
@@ -421,7 +439,7 @@ export class RightPanel {
     if (!row) return "Tab side · q hide";
     if (this.confirm === row.id) return "Stop agent? " + (this.detail ? "Ctrl+C" : "x") + " again · Esc cancel";
     if (!this.detail) return row.question ? "Enter to answer · ↑↓ select" : "↑↓ select · Enter chat · q hide";
-    if (this.sending) return "Sending…";
+    if (this.sending && (!row.question || reply)) return "Sending…";
     if (reply) return "Enter reply · Ctrl+C " + (draft ? "clear" : "decline");
     if (row.question) return "Enter to answer · ⇧Tab list";
     if (row.state === "finishing") return "Finishing… · ⇧Tab list";
@@ -463,7 +481,10 @@ export class RightPanel {
       if (row) {
         const position = (this.agents.rows.indexOf(row) + 1) + "/" + this.agents.rows.length;
         lines.push(theme.fg("borderMuted", "─".repeat(inner)), theme.bold(clean(row.name)) + theme.fg("dim", "  " + position));
-        if (q && !reply) lines.push(theme.fg("warning", clean(q.title)));
+        if (q && !reply) {
+          if (this.detail) this.showingQuestion = true;
+          lines.push(theme.fg("warning", clean(q.title)));
+        }
         info = [row.workflow ? "workflow" : "worker", row.model].filter(Boolean).join(" · ");
       }
       hint = this.agentHint(row, reply, draft);
@@ -497,6 +518,8 @@ export class RightPanel {
       lines.push(...view.render(theme, inner, room, messages, empty, compose));
       if (view.hasMoreBelow) info = choices && reply ? "↓ More below · Enter to show choices" : "↓ More below";
     }
+    // followTail schedules the reveal. Only a new frame can make the choices visible.
+    if (reply && choices) reply.paintedChoice = room > 0 && !reply.input.hasMoreBelow ? reply.index : undefined;
     while (lines.length < height - 2) lines.push("");
     const warning = Boolean(this.confirm || this.error);
     lines.push(theme.fg(warning ? "warning" : "dim", clean(this.error || hint)), theme.fg("dim", clean(info)));
