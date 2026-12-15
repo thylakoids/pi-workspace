@@ -28,7 +28,7 @@ export default function(pi) {
     pi.on('before_agent_start', async (event, ctx) => {
         if (process.env.TMUX || process.env.TMUX_PANE) throw Error('Inherited tmux');
         if (!event.prompt.includes('CHECK_DIALOG')) return;
-        const ok = await ctx.ui.confirm('Private operation', 'Permission required');
+        const ok = await ctx.ui.confirm('Private operation', Array.from({length: 40}, (_, i) => 'Permission details ' + i).join('\n') + '\nPermission required');
         if (ok) throw Error('Unexpected approval');
         const choice = await ctx.ui.select('Pick color', ['red', 'blue']);
         return {systemPrompt: event.systemPrompt + '\n' + 'ANSWER=' + ok + ':' + choice};
@@ -435,8 +435,13 @@ try:
     click(119, question_y)
     wait(lambda s: "❯ Deny" in s and "Allow" in s and "Permission required" in s)
     print("PASS a clicked agent question only opens the confirmation")
+    tm("send-keys", "PageUp")
+    wait(lambda s: "Enter to show choices" in s and "❯ Deny" not in s)
+    tm("send-keys", "Enter")
+    wait(lambda s: "❯ Deny" in s and "Enter to show choices" not in s)
     tm("send-keys", "Enter")
     wait(lambda s: "Pick color" in s and "Enter to answer" in s)
+    print("PASS Enter reveals a scrolled confirmation before it responds")
     tm("send-keys", "Enter", "Down")
     wait(lambda s: "❯ blue" in s and "red" in s)
     tm("send-keys", "Enter")

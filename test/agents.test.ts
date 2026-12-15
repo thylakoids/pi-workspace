@@ -362,3 +362,30 @@ test("a changed question cannot open via a not-yet-repainted worker hit", t => {
   assert.match(render(), /❯ Deny/);
   assert.deepEqual(calls, []);
 });
+
+test("opening a named waiting agent jumps straight to the same confirmation as a row click", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[1]!.question = { id: "q", method: "confirm", title: "Continue?" };
+  panel.show("agents", "beta");
+  assert.match(render(), /❯ Deny/);
+  assert.deepEqual(calls, [], "jumping to a prompt never responds");
+});
+
+test("Enter first reveals the choice when reading scrolled approval details", t => {
+  const { panel, agents, render, calls } = mount();
+  t.after(() => panel.dispose());
+  agents.rows[0]!.question = { id: "long", method: "confirm", title: "Continue?",
+    message: Array.from({ length: 60 }, (_, i) => "Description " + i).join("\n") };
+  panel.update();
+  panel.handleInput("\r");
+  panel.handleInput("\x1b[B");
+  assert.match(render(), /❯ Allow/);
+  panel.handleInput("\x1b[5~");
+  assert.doesNotMatch(render(), /❯ Allow/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [], "a confirmation must not be submitted while the choice is offscreen");
+  assert.match(render(), /❯ Allow/);
+  panel.handleInput("\r");
+  assert.deepEqual(calls, [["alpha", "long", true]]);
+});

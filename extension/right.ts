@@ -125,7 +125,8 @@ export class RightPanel {
     this.error = "";
     if (tab === "agents") {
       const requested = this.agents.rows.find(row => row.name === name);
-      this.choose(requested ?? this.row ?? this.preferred(), Boolean(requested));
+      this.choose(requested ?? this.row ?? this.preferred(), false);
+      if (requested) this.openSelected(requested);
     } else this.resetHistory();
     this.update();
   }
@@ -228,6 +229,7 @@ export class RightPanel {
       this.answers.set(row.id, reply);
     }
     reply.index = 0;
+    reply.input.followTail();
     this.replying = reply;
   }
   private answer(value: string | boolean | null) {
@@ -358,9 +360,15 @@ export class RightPanel {
       if (this.replying && q) {
         const choices = optionsFor(q);
         if (choices?.length) {
-          if (matchesKey(data, "up")) this.replying.index = Math.max(0, this.replying.index - 1);
-          if (matchesKey(data, "down")) this.replying.index = Math.min(choices.length - 1, this.replying.index + 1);
-          if (enter) this.answer(q.method === "confirm" ? this.replying.index === 1 : choices[this.replying.index]!);
+          const direction = matchesKey(data, "up") ? -1 : matchesKey(data, "down") ? 1 : 0;
+          if (direction) {
+            this.replying.index = Math.max(0, Math.min(choices.length - 1, this.replying.index + direction));
+            this.replying.input.followTail();
+          }
+          if (enter) {
+            if (this.replying.input.hasMoreBelow) this.replying.input.followTail();
+            else this.answer(q.method === "confirm" ? this.replying.index === 1 : choices[this.replying.index]!);
+          }
           return;
         }
       } else if (list) {
@@ -487,7 +495,7 @@ export class RightPanel {
         }
       }
       lines.push(...view.render(theme, inner, room, messages, empty, compose));
-      if (view.remaining) info = "↓ " + view.remaining + " more";
+      if (view.hasMoreBelow) info = choices && reply ? "↓ More below · Enter to show choices" : "↓ More below";
     }
     while (lines.length < height - 2) lines.push("");
     const warning = Boolean(this.confirm || this.error);

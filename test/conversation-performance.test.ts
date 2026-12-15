@@ -23,10 +23,10 @@ test("cold opening, resize and mutations lay out only rows reached by the viewpo
   view.scroll(-view.page);
   const page = draw();
   assert.equal(wraps, 16, "one page only wraps newly exposed history");
-  assert.equal(view.remaining, 7);
+  assert.equal(view.hasMoreBelow, true);
   items.push({ kind: "tool", text: "new message" });
   assert.equal(draw(), page, "appending doesn't drag a browsing reader back to the tail");
-  assert.equal(view.remaining, 8);
+  assert.equal(view.hasMoreBelow, true);
   const saved = items.splice(0);
   assert.match(draw(), /Empty/);
   view.releaseHistoryLayout(); // close/reopen while history is loaded asynchronously
@@ -34,13 +34,13 @@ test("cold opening, resize and mutations lay out only rows reached by the viewpo
   assert.equal(draw(), page);
   view.scroll(20000);
   assert.match(draw(), /new message/);
-  assert.equal(view.remaining, 0);
+  assert.equal(view.hasMoreBelow, false);
   const beforeResize = wraps;
   assert.match(draw(20), /new message/);
   assert.equal(wraps, beforeResize + 8);
   view.scroll(-20000);
   assert.match(draw(20), /task 0\b/);
-  assert.equal(view.remaining, items.length - 8);
+  assert.equal(view.hasMoreBelow, true);
   items[0]!.text = "updated first";
   assert.match(draw(20), /updated first/);
 });
@@ -71,7 +71,7 @@ test("warm layout matches a cold viewport through stream edits, history truncati
 });
 
 
-test("mixed wrapped rows scroll in order and keep the correct number below the viewport", () => {
+test("mixed wrapped rows scroll in order and show when more content is below the viewport", () => {
   const theme = { fg: (_: string, text: string) => text } as Theme;
   const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
   const messages: ChatLine[] = [
@@ -83,10 +83,10 @@ test("mixed wrapped rows scroll in order and keep the correct number below the v
   assert.deepEqual(draw(), ["› delta", "", "omega"]);
   view.scroll(-2);
   assert.deepEqual(draw(), ["gamma", "", "› delta"]);
-  assert.equal(view.remaining, 2);
+  assert.equal(view.hasMoreBelow, true);
   view.scroll(-20);
   assert.deepEqual(draw(), ["› alpha", "beta", "gamma"]);
-  assert.equal(view.remaining, 4);
+  assert.equal(view.hasMoreBelow, true);
   view.scroll(1);
   view.scroll(1);
   assert.deepEqual(draw(), ["gamma", "", "› delta"]);
@@ -104,7 +104,7 @@ test("one-line transcript follows the reference viewport across scrolls, resizes
     const expected = messages.slice(top, top + height).map(m => m.text);
     while (expected.length < height) expected.push("");
     assert.deepEqual(view.render(theme, 40, height, messages, [], false), expected);
-    assert.equal(view.remaining, limit - top);
+    assert.equal(view.hasMoreBelow, top < limit);
   };
   check();
   for (let i = 0; i < 200; i++) {
@@ -119,4 +119,18 @@ test("one-line transcript follows the reference viewport across scrolls, resizes
     }
     check();
   }
+});
+
+test("resizing while scrolled far back does not reformat offscreen messages for the footer", () => {
+  let wraps = 0;
+  const theme = { fg: (_: string, text: string) => { wraps++; return text; } } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const items: ChatLine[] = Array.from({ length: 3000 }, (_, i) => ({ kind: "tool", text: "msg " + i }));
+  const draw = (width: number) => view.render(theme, width, 8, items, [], false).join("\n");
+  draw(36);
+  view.scroll(-3000);
+  assert.match(draw(36), /msg 0\b/);
+  wraps = 0;
+  assert.match(draw(48), /msg 0\b/);
+  assert.ok(wraps <= 16, "resize should rewrap only visible history and the tail; got " + wraps);
 });

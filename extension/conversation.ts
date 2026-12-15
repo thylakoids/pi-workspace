@@ -35,7 +35,7 @@ export class ConversationView {
   // message when new output arrives, even if the tail grows by many rows.
   private anchor?: Cursor;
   private moves: number[] = [];
-  private below = 0;
+  private below = false;
   page = 1;
   private markdown = new WeakMap<ChatLine, { source: string; block: Markdown }>();
   private layout?: { theme: Theme; width: number; length: number; blocks: Map<number, Block> };
@@ -48,13 +48,17 @@ export class ConversationView {
     this.editor.onSubmit = text => {
       if (!text) return;
       this.editor.addToHistory(text);
-      this.anchor = undefined;
-      this.moves.length = 0;
+      this.followTail();
       submit(text);
     };
   }
   get hasDraft() { return Boolean(this.editor.getText()); }
-  get remaining() { return this.below; }
+  get hasMoreBelow() { return this.below; }
+  followTail() {
+    this.anchor = undefined;
+    this.moves.length = 0;
+    this.below = false;
+  }
   invalidate() {
     this.editor.invalidate();
     this.releaseHistoryLayout();
@@ -89,7 +93,7 @@ export class ConversationView {
     const editor = compose ? this.editor.render(width) : [];
     const room = Math.max(0, height - editor.length);
     this.page = Math.max(1, room - 1);
-    if (!room) return editor.slice(-height);
+    if (!room) { this.below = false; return editor.slice(-height); }
     const count = messages.length;
     if (this.layout?.width !== width || this.layout.theme !== theme) {
       this.layout = { theme, width, length: count, blocks: new Map() };
@@ -101,7 +105,7 @@ export class ConversationView {
     if (!count) {
       // A reopened agent can briefly be Loading; keep its scroll anchor until history arrives.
       this.moves.length = 0;
-      this.below = 0;
+      this.below = false;
       return [...empty.slice(0, room), ...Array(Math.max(0, room - empty.length)).fill(""), ...editor];
     }
     // Blank assistant placeholders produce no rows. Do not introduce a leading gap.
@@ -136,8 +140,9 @@ export class ConversationView {
       while (row < part.length && lines.length < room) lines.push(part[row++]!);
       if (row === part.length) { row = 0; message++; }
     }
-    this.below = 0;
-    if (this.anchor) for (; message < count; message++, row = 0) this.below += rows(message).length - row;
+    // The anchor is above the tail exactly when more rows exist below. Counting
+    // them would wrap the entire offscreen suffix after a terminal resize.
+    this.below = Boolean(this.anchor);
     if (!lines.length) lines.push(...empty.slice(0, room));
     while (lines.length < room) lines.push("");
     return [...lines, ...editor].slice(-height);

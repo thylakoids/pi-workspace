@@ -46,3 +46,15 @@ A separate narrowly scoped input comparison on the same Mac used an empty compos
 ## Interaction regressions
 
 The tmux checks now reorder a visible Sessions row between mouse-down and mouse-up and assert that the client stays put. They also click a waiting agent and assert that its confirmation is still pending, with Deny selected, until an explicit Enter. The focused panel tests cover replaced questions and same-name worker launches: drafts belong to the saved conversation, not the display name.
+
+### Five-pass interaction sweep
+
+| Pass | What to verify |
+| --- | --- |
+| 1. Keyboard and editor ownership | Main history arrows, `Ctrl+/` round trips, native dialogs and paste routing; closing a pane restores the current editor. |
+| 2. Mouse and sidebar navigation | Painted row identity survives reordering, two drafts survive narrow/wide reflow, and dragging never opens a different session. |
+| 3. Agent questions | Main status, Agents click and keyboard open the same confirmation. A long prompt can be scrolled; Enter reveals offscreen choices before it can answer. |
+| 4. Concurrent sessions | Resume from Sessions with two workers still running, preserve the original workspace, and interrupt only the requested Main or worker. |
+| 5. Transcript responsiveness | With 3,000 synthetic messages, resize while reading the oldest page. The regression counts wraps, rather than relying on a timer: only the viewport and the tail may be formatted. The footer indicates more content without counting every wrapped row. |
+
+Use the complete acceptance command for the sweep. The UI layer runs through real Pi in both regular and fullscreen tmux; focused tests also model stale history updates and editor ownership directly.
