@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { matchesKey } from "@earendil-works/pi-tui";
 import { createGestureEditor } from "../extension/editor.ts";
 
-function editor(focusRight?: () => boolean) {
+function editor(focusPanel?: () => boolean) {
   const state = { opened: 0, blocked: false, leftMovesCaret: true };
   const GestureEditor = createGestureEditor({
-    focusRight,
+    focusPanel,
     onGesture: () => { state.opened++; },
     isBlocked: () => state.blocked,
   });

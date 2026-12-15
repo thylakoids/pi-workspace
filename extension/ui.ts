@@ -234,7 +234,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
       return thread;
     }
     void dock.open(context, "right", true, (tui, theme, close) => {
-      right ??= new RightPanel(tui, theme, context, thread, agents, dock.chat, refreshRight);
+      right ??= new RightPanel(tui, theme, context, thread, agents, dock.chat, refreshRight, () => dock.shortcutEdge === "right");
       right.mount(close);
       right.show(tab, name);
       return right;
@@ -303,6 +303,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
         rowsVersion: () => rowsSource.version,
         close,
         focusChat: dock.chat,
+        isShortcutTarget: () => dock.shortcutEdge === "left",
         actions: {
           focus: async (row, focusList) => {
             if (row.current) return;
@@ -515,11 +516,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
         else editor.onSubmit?.("/sessions");
       },
       consumeHideRepeat: data => right?.consumeHideRepeat(data) ?? false,
-      focusRight: () => {
-        if (!dock.has("right")) return false;
-        dock.focus("right");
-        return true;
-      },
+      focusPanel: () => dock.focusLastPanel(),
       panelFocused: () => Boolean(dock.focusedEdge),
     });
     context.ui.setEditorComponent((tui, theme, keybindings) => new GestureEditor(tui, theme, keybindings) as any);

@@ -41,14 +41,16 @@ export class RightPanel {
   private pastedTo?: ConversationView | null;
   private width = 0;
   private readonly ctx: ExtensionContext;
+  private readonly isShortcutTarget: () => boolean;
 
   constructor(tui: TUI, theme: Theme, ctx: ExtensionContext, side: SideThread, agents: Agents,
-    main: () => void, changed: () => void) {
+    main: () => void, changed: () => void, isShortcutTarget = () => true) {
     this.ctx = ctx;
     this.side = side;
     this.agents = agents;
     this.main = main;
     this.changed = changed;
+    this.isShortcutTarget = isShortcutTarget;
     this.createView = submit => new ConversationView(tui, theme, submit);
     this.sideView = this.createView(text => void this.side.ask(ctx, text));
   }
@@ -387,7 +389,7 @@ export class RightPanel {
   }
 
   private agentHint(row: AgentRow | undefined, reply: Reply | undefined, draft: boolean) {
-    if (!this.focused) return "Ctrl+/ agents";
+    if (!this.focused) return this.isShortcutTarget() ? "Ctrl+/ agents" : "Click to focus";
     if (!row) return "Tab side · q hide";
     if (this.confirm === row.id) return "Stop agent? " + (this.detail ? "Ctrl+C" : "x") + " again · Esc cancel";
     if (!this.detail) return row.question ? "Enter to answer · ↑↓ select" : "↑↓ select · Enter chat · q hide";
@@ -431,7 +433,8 @@ export class RightPanel {
       }
       hint = this.agentHint(row, reply, draft);
     } else {
-      hint = !this.focused ? (this.side.busy ? "Working…  Ctrl+/ side" : "Ctrl+/ side")
+      const focusHint = this.isShortcutTarget() ? "Ctrl+/ side" : "Click to focus";
+      hint = !this.focused ? (this.side.busy ? "Working…  " + focusHint : focusHint)
         : this.side.busy ? "Esc stop · Ctrl+/ main"
         : draft ? "Ctrl+/ main · Ctrl+C clear" : "Ctrl+/ main · Ctrl+D hide";
       info = [this.side.model ?? this.ctx.model?.id, this.side.thinking ?? this.ctx.thinkingLevel].filter(Boolean).join(" · ");

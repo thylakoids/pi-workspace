@@ -1322,3 +1322,19 @@ test("failed deletion leaves the list visible and requires confirmation again", 
   await instance.handleInput("x");
   assert.equal(attempts, 1);
 });
+
+test("Sessions uses the shared focus shortcut and keeps the search draft", async () => {
+  const { instance, calls } = panel(() => [row({ name: "search draft" })]);
+  await instance.handleInput("/");
+  await instance.handleInput("draft");
+  await instance.handleInput("\x1b[47;5:2u"); // repeat
+  await instance.handleInput("\x1b[47;5:3u"); // release
+  assert.deepEqual(calls, []);
+  await instance.handleInput("\x1f"); // legacy Ctrl+/
+  assert.deepEqual(calls, ["chat"]);
+  instance.setFocused(false);
+  instance.setFocused(true);
+  assert.match(instance.render(theme, 39, 14).join("\n"), /\/ draft/);
+  await instance.handleInput("\x1b[47;5u");
+  assert.deepEqual(calls, ["chat", "chat"]);
+});

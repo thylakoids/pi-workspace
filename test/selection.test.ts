@@ -20,7 +20,7 @@ function mount(t: TestContext, fullscreen: boolean) {
   }) : new TuiMainScreen(terminal);
   const main = {
     render: () => [...Array(4).fill("offscreen"), "Main你好", "second", ...Array(6).fill("")],
-    invalidate() {},
+    invalidate() {}, handleInput() {}, getText() { return ""; }, setText() {},
   };
   tui.addChild(main);
   if (tui instanceof TuiAltScreen) tui.setLayoutRoot(new ScrollView(main, { follow: "end" }));

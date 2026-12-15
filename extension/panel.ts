@@ -1,6 +1,7 @@
-import { decodeKittyPrintable, Input, isKeyRepeat, matchesKey, truncateToWidth as truncateGraphemes, visibleWidth, wrapTextWithAnsi, type KeyId } from "@earendil-works/pi-tui";
+import { decodeKittyPrintable, Input, isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth as truncateGraphemes, visibleWidth, wrapTextWithAnsi, type KeyId } from "@earendil-works/pi-tui";
 import { sameRows, type SessionRow, type SessionState } from "./types.ts";
 import { formatAge, formatElapsed, padEndVisible, shortCwd, spinnerGlyphAt } from "./format.ts";
+import { isFocusToggle } from "./editor.ts";
 import { labelPattern, matchSearch, parseSearch } from "./search.ts";
 
 /** Avoid grapheme segmentation for text that already fits. */
@@ -33,6 +34,7 @@ export interface PanelOptions {
   rowsVersion?(): number;
   actions: PanelActions;
   focusChat?(): void;
+  isShortcutTarget?(): boolean;
   close(): void;
 }
 
@@ -364,6 +366,7 @@ export class SessionsPanel {
   /** Fit help into columns, then scroll if the terminal is still too short. */
   private helpBody(theme: any, inner: number, rows: number): string[] {
     const keys = this.commands(false).map((command): [string, string] => [commandKey(command), command.action]);
+    keys.push(["Ctrl+/", "Main"]);
     const keyWidth = Math.max(...keys.map(([k]) => visibleWidth(k))) + 2;
     const cell = (key: string, action: string) =>
       theme.fg("dim", padEndVisible(key, keyWidth)) + theme.fg("muted", action);
@@ -435,12 +438,16 @@ export class SessionsPanel {
   }
 
   async handleInput(data: string): Promise<void> {
-    if (this.disposed) return;
+    if (this.disposed || isKeyRelease(data)) return;
     if (this.gDeadline && !bindingMatches(data, "g")) this.gDeadline = 0;
     if (this.pasting || data.includes("\x1b[200~")) {
       this.pasting = !data.includes("\x1b[201~");
       if (!this.busy && !this.rename?.generation && (this.rename || this.searching)) this.editInput(data);
       if (this.confirmation) { this.confirmation = null; this.revision++; }
+      return;
+    }
+    if (isFocusToggle(data)) {
+      if (!isKeyRepeat(data)) this.options.focusChat?.();
       return;
     }
     if (this.busy) return;
@@ -599,7 +606,7 @@ export class SessionsPanel {
   private frameKey(theme: any, width: number, height: number, at: number): string {
     const browsing = !this.help;
     const working = browsing && this.nodes().slice(this.windowStart, this.windowStart + this.pageSize).some(n => n.row?.state === "working");
-    return [width, height, theme?.name, theme?.appearance, this.revision,
+    return [width, height, theme?.name, theme?.appearance, this.revision, this.options.isShortcutTarget?.(),
       browsing ? Math.floor(at / 1000) : "", working ? spinnerGlyphAt(at) : ""].join("\0");
   }
 
@@ -759,7 +766,8 @@ export class SessionsPanel {
     while (body.length < bodyHeight) body.push("");
 
     const hintWidth = Math.max(0, inner - (hasBelow ? 2 : 0));
-    const hint = padEndVisible(this.focused ? this.hint(theme, hintWidth) : theme.fg("dim", "← sessions"), hintWidth) + (hasBelow ? theme.fg("muted", " ↓") : "");
+    const focusHint = this.options.isShortcutTarget?.() && hintWidth >= 20 ? "← sessions · Ctrl+/" : "← sessions";
+    const hint = padEndVisible(this.focused ? this.hint(theme, hintWidth) : theme.fg("dim", focusHint), hintWidth) + (hasBelow ? theme.fg("muted", " ↓") : "");
     let top: string[];
     if (this.searching) top = this.searchHeader(theme, inner, hasAbove);
     else {

@@ -15,7 +15,7 @@ type Pane = {
   invalidate(): void;
   dispose(): void;
 };
-type Slot = { pane: Pane; handle?: OverlayHandle; frame: string[] };
+type Slot = { pane: Pane; finish: () => void; handle?: OverlayHandle; frame: string[] };
 type Gesture = { columns: number; rows: number } & (
   | { kind: "resize"; edge: Edge; offset: number }
   | { kind: "left"; x: number; y: number }
@@ -48,8 +48,7 @@ export class WorkspaceLayout {
   rightWidth?: number;
   private slots: Partial<Record<Edge, Slot>> = {};
   private screen?: Screen;
-  private main?: Component | null;
-  private active?: Edge;
+  private main?: Component;
   private recent: Edge = "left";
   private release?: () => void;
   private gesture?: Gesture;
@@ -57,32 +56,49 @@ export class WorkspaceLayout {
   private holding = false;
   private snapshot?: OverlayHandle;
 
-  get focusedEdge() { return this.active; }
+  get focusedEdge(): Edge | undefined {
+    if (this.slots.left?.handle?.isFocused()) return "left";
+    if (this.slots.right?.handle?.isFocused()) return "right";
+    return undefined;
+  }
   has(edge: Edge) { return Boolean(this.slots[edge]); }
+  get shortcutEdge(): Edge | undefined {
+    if (this.slots[this.recent]?.handle) return this.recent;
+    if (this.slots.left?.handle) return "left";
+    if (this.slots.right?.handle) return "right";
+  }
+  focusLastPanel() {
+    const edge = this.shortcutEdge;
+    return edge ? this.focus(edge) : false;
+  }
   get height() { return Math.max(1, this.screen?.terminal.rows ?? 40); }
   private widths(columns: number) {
-    if (columns < MIN_SPLIT) return splitWidths(columns, 0, 0, this.active);
+    const active = this.focusedEdge;
+    if (columns < MIN_SPLIT) return splitWidths(columns, 0, 0, active);
     const left = this.slots.left || this.snapshot ? sidebarWidth(columns, this.leftWidth) : 0;
     const preferred = this.rightWidth ?? Math.round(columns * 0.35);
     const right = this.slots.right ? Math.min(columns - MAIN_MIN, Math.max(MIN_WIDTH.right, preferred)) : 0;
-    return splitWidths(columns, left, right, this.active ?? this.recent);
+    return splitWidths(columns, left, right, active ?? this.recent);
   }
   width(edge: Edge) { return this.widths(this.screen?.terminal.columns ?? 100)[edge]; }
   redraw = () => this.screen?.requestRender();
   focus(edge: Edge) {
-    if (!this.slots[edge]) return;
-    // Pi can replace its editor while a pane is docked. Remember the live
-    // editor before moving focus away, never a sidebar or a native selector.
-    this.rememberMain();
+    const handle = this.slots[edge]?.handle;
+    if (!handle) return false;
+    if (!this.focusedEdge) {
+      // The host owns focus. Only take it from the live Main editor or another
+      // docked pane, not from a Pi selector/confirmation (e.g. on background open).
+      const main = this.focusedComposer();
+      if (!main) return false;
+      this.main = main;
+    }
     this.recent = edge;
-    this.slots[edge]?.handle?.focus();
+    handle.focus();
+    return handle.isFocused();
   }
   chat = () => {
-    if (this.active) {
-      const handle = this.slots[this.active]?.handle;
-      if (this.main) handle?.unfocus({ target: this.main });
-      else handle?.unfocus();
-    }
+    const edge = this.focusedEdge;
+    if (edge && this.main) this.slots[edge]?.handle?.unfocus({ target: this.main });
   };
 
   // Hold the old painted cells across Pi's resetExtensionUI, not any input handlers.
@@ -102,9 +118,8 @@ export class WorkspaceLayout {
     this.screen = undefined;
     this.main = undefined;
   }
-  private remove(edge: Edge) {
-    const slot = this.slots[edge];
-    if (!slot) return;
+  private remove(edge: Edge, slot: Slot) {
+    if (this.slots[edge] !== slot) return;
     this.cancelGesture();
     const tui = this.screen!;
     if (edge === "left" && this.holding && this.width(edge) && slot.frame.length && tui.showOverlay) {
@@ -114,23 +129,33 @@ export class WorkspaceLayout {
       });
     }
     delete this.slots[edge];
-    if (this.active === edge) this.active = undefined;
     slot.pane.dispose();
     this.detachIfEmpty();
   }
-  dispose() { this.remove("right"); this.remove("left"); }
+  private close(edge: Edge, slot: Slot) {
+    if (this.slots[edge] !== slot) return;
+    if (this.focusedEdge === edge) this.chat();
+    slot.finish(); // Pi may synchronously dispose the mounted component.
+    this.remove(edge, slot);
+  }
+  dispose() {
+    for (const edge of ["right", "left"] as const) {
+      const slot = this.slots[edge];
+      if (slot) this.close(edge, slot);
+    }
+  }
 
   async open(context: ExtensionContext, edge: Edge, focus: boolean,
     build: (tui: TUI, theme: Theme, close: () => void) => Pane): Promise<void> {
     if (this.has(edge)) { if (focus) this.focus(edge); return; }
     let slot: Slot | undefined;
     const dock = this;
-    const dispose = () => { if (slot && this.slots[edge] === slot) this.remove(edge); };
+    const dispose = () => { if (slot) this.remove(edge, slot); };
     try {
       await context.ui.custom<void>((tui, theme, _keys, done) => {
-        const close = () => { if (this.active === edge) this.chat(); done(); };
-        const pane = build(tui, theme, close);
-        slot = this.slots[edge] = { pane, frame: [] };
+        const pane = build(tui, theme, () => { if (slot) this.close(edge, slot); });
+        const mounted: Slot = { pane, finish: done, frame: [] };
+        slot = this.slots[edge] = mounted;
         this.copyError = () => context.ui.notify("Copy failed", "warning");
         if (!this.screen) this.attach(tui);
         let focused = false;
@@ -139,12 +164,10 @@ export class WorkspaceLayout {
           set focused(value: boolean) {
             if (focused !== value) dock.cancelGesture();
             focused = value;
-            if (value) dock.active = dock.recent = edge;
-            else if (dock.active === edge) dock.active = undefined;
             pane.setFocused(value);
           },
           invalidate: () => pane.invalidate(),
-          render: (width: number) => slot!.frame = this.width(edge) ? pane.render(theme, width, this.height) : [],
+          render: (width: number) => mounted.frame = this.width(edge) ? pane.render(theme, width, this.height) : [],
           handleMouse: this.fullscreenMouse,
           handleInput: (data: string) => this.afterInput(pane.handleInput(data)),
           dispose,
@@ -155,7 +178,11 @@ export class WorkspaceLayout {
           anchor: edge === "left" ? "top-left" : "top-right", nonCapturing: true,
           get width() { return Math.max(1, dock.width(edge)); }, maxHeight: "100%",
         }),
-        onHandle: h => { slot!.handle = h; if (focus) this.focus(edge); else slot!.pane.setFocused(false); },
+        onHandle: handle => {
+          if (!slot || this.slots[edge] !== slot) { handle.hide(); return; }
+          slot.handle = handle;
+          if (focus) this.focus(edge);
+        },
       });
     } finally { dispose(); }
   }
@@ -172,6 +199,8 @@ export class WorkspaceLayout {
 
   private mouse(event: Mouse) {
     if (!this.screen) return;
+    const active = this.focusedEdge;
+    if (!active && !this.focusedComposer()) { this.cancelGesture(); return; }
     if (event.button === "middle" || event.button === "right") {
       this.cancelGesture();
       return;
@@ -217,7 +246,7 @@ export class WorkspaceLayout {
       if (columns >= MIN_SPLIT) this.gesture = { kind: "resize", edge, columns, rows, offset: edge === "left" ? left - x : local };
       return true;
     }
-    const focusOnly = this.active !== edge;
+    const focusOnly = active !== edge;
     if (focusOnly) {
       if (edge) this.focus(edge);
       else this.chat();
@@ -251,18 +280,16 @@ export class WorkspaceLayout {
     this.redraw();
   }
 
-  private rememberMain() {
-    if (this.active) return;
+  private focusedComposer(): Component | undefined {
     const focused = this.screen?.getFocusedComponent?.();
     if (focused && "getText" in focused && typeof focused.getText === "function" &&
         "setText" in focused && typeof focused.setText === "function" && typeof focused.handleInput === "function") {
-      this.main = focused;
+      return focused;
     }
   }
 
   private attach(tui: Screen) {
     this.screen = tui;
-    this.rememberMain();
     const { layoutRoot, children } = tui;
     const chat = new Container();
     if (!layoutRoot && children) chat.children = children.slice();

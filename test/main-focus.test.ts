@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Editor, TuiAltScreen, TuiMainScreen, type Terminal } from "@earendil-works/pi-tui";
 import { WorkspaceLayout } from "../extension/sidebar.ts";
 
-function mount(t: TestContext, fullscreen: boolean) {
+function mount(t: TestContext, fullscreen: boolean, deferOverlay = false) {
   let input!: (data: string) => void;
   const terminal = {
     columns: 160, rows: 24, start(onInput: typeof input) { input = onInput; },
@@ -21,16 +21,23 @@ function mount(t: TestContext, fullscreen: boolean) {
   tui.start();
   t.after(() => { layout.dispose(); tui.stop(); });
 
+  const pendingOverlays: Array<() => void> = [];
   const context = { ui: { custom(build: Function, options: any) {
     let finish!: () => void;
     const done = new Promise<void>(resolve => { finish = resolve; });
-    const component = build(tui, {}, {}, () => { handle.hide(); finish(); });
-    const handle = tui.showOverlay(component, options.overlayOptions());
-    options.onHandle(handle);
+    let handle: ReturnType<typeof tui.showOverlay> | undefined;
+    const component = build(tui, {}, {}, () => { handle?.hide(); finish(); });
+    const install = () => {
+      handle = tui.showOverlay(component, options.overlayOptions());
+      options.onHandle(handle);
+    };
+    if (deferOverlay) pendingOverlays.push(install);
+    else install();
     return done;
   } } } as unknown as ExtensionContext;
   const panelKeys: string[] = [];
-  const open = (edge: "left" | "right") => layout.open(context, edge, true, (_tui, _theme, close) => ({
+  const closePane: Partial<Record<"left" | "right", () => void>> = {};
+  const open = (edge: "left" | "right") => layout.open(context, edge, true, (_tui, _theme, close) => (closePane[edge] = close, {
     render: () => [edge], invalidate() {}, dispose() {}, pointer() {}, setFocused() {},
     handleInput(data) {
       panelKeys.push(data);
@@ -44,7 +51,7 @@ function mount(t: TestContext, fullscreen: boolean) {
     tui.setFocus(editor);
     return editor;
   };
-  return { tui, layout, original, input: (data: string) => input(data), open, replace, panelKeys };
+  return { tui, layout, original, closePane, pendingOverlays, input: (data: string) => input(data), open, replace, panelKeys };
 }
 
 for (const fullscreen of [true, false]) {
@@ -80,3 +87,85 @@ for (const fullscreen of [true, false]) {
     assert.equal(tui.getFocusedComponent(), current);
   });
 }
+
+for (const fullscreen of [true, false]) {
+  const mode = fullscreen ? "fullscreen" : "regular";
+  test(`a background sidebar open cannot steal a Pi dialog's keyboard (${mode})`, async t => {
+    const { tui, layout, original, input, open, closePane, panelKeys } = mount(t, fullscreen);
+    const left = open("left");
+    input("\x1b[C");
+    const dialogKeys: string[] = [];
+    const dialog = {
+      render: () => ["Pi dialog"], invalidate() {},
+      handleInput(data: string) { dialogKeys.push(data); },
+    };
+    const modal = tui.showOverlay(dialog, { width: 22 });
+    const right = open("right"); // e.g. an incoming presentation while Pi awaits a response
+    layout.focus("left");
+    input("\x1b[A");
+    input("\x1b[B");
+    assert.equal(tui.getFocusedComponent(), dialog);
+    assert.deepEqual(dialogKeys, ["\x1b[A", "\x1b[B"]);
+    assert.deepEqual(panelKeys, ["\x1b[C"]);
+    modal.hide();
+    assert.equal(tui.getFocusedComponent(), original);
+    layout.focus("right");
+    assert.equal(layout.focusedEdge, "right", "pane is reusable when the modal closes");
+    closePane.right!();
+    closePane.left!();
+    await Promise.all([left, right]);
+  });
+
+  test(`a close callback from a retired pane cannot unfocus its replacement (${mode})`, async t => {
+    const { layout, open, closePane } = mount(t, fullscreen);
+    const old = open("right");
+    const staleClose = closePane.right!;
+    staleClose();
+    await old;
+    const replacement = open("right");
+    staleClose();
+    assert.equal(layout.focusedEdge, "right");
+    closePane.right!();
+    await replacement;
+  });
+}
+
+test("a late host overlay is discarded when the workspace closed before mounting completed", async t => {
+  const { tui, layout, original, open, pendingOverlays } = mount(t, true, true);
+  const opened = open("left");
+  layout.dispose();
+  pendingOverlays.shift()!();
+  await opened;
+  assert.equal(layout.has("left"), false);
+  assert.equal(tui.hasOverlayEntries, false);
+  assert.equal(tui.getFocusedComponent(), original);
+});
+
+test("disposing a focused workspace removes its overlays and returns input immediately", async t => {
+  const { tui, layout, original, input, open } = mount(t, true);
+  const left = open("left");
+  const right = open("right");
+  layout.dispose();
+  assert.equal(tui.hasOverlayEntries, false);
+  assert.equal(tui.getFocusedComponent(), original);
+  input("main");
+  assert.equal(original.getText(), "main");
+  await Promise.all([left, right]);
+});
+
+test("the Main shortcut returns to the last open pane, falling back after it closes", async t => {
+  const { layout, open, closePane } = mount(t, true);
+  assert.equal(layout.focusLastPanel(), false);
+  const left = open("left");
+  const right = open("right");
+  layout.focus("left");
+  layout.chat();
+  assert.equal(layout.focusLastPanel(), true);
+  assert.equal(layout.focusedEdge, "left");
+  closePane.left!();
+  assert.equal(layout.focusLastPanel(), true);
+  assert.equal(layout.focusedEdge, "right");
+  closePane.right!();
+  await Promise.all([left, right]);
+  assert.equal(layout.focusLastPanel(), false);
+});

@@ -6,7 +6,7 @@ import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 export const isFocusToggle = (data: string) => data === "\x1f" || matchesKey(data, "ctrl+/");
 
 export interface GestureHandlers {
-  focusRight?: () => boolean;
+  focusPanel?: () => boolean;
   consumeHideRepeat?: (data: string) => boolean;
   /** Called when the gesture fires. */
   onGesture: (editor: CustomEditor) => void;
@@ -37,7 +37,7 @@ export function createGestureEditor(handlers: GestureHandlers) {
       const paste = this.pasting || data.includes("\x1b[200~");
       this.pasting = paste && !data.includes("\x1b[201~");
       if (!paste && !isKeyRelease(data) && this.focused && !handlers.isBlocked?.() && !this.isShowingAutocomplete()) {
-        if (isFocusToggle(data) && !isKeyRepeat(data) && handlers.focusRight?.()) return;
+        if (isFocusToggle(data) && !isKeyRepeat(data) && handlers.focusPanel?.()) return;
         if (!isKeyRepeat(data) && this.getText() === "" && matchesKey(data, "left")
           && this.gestureBindings.matches(data, "tui.editor.cursorLeft")) {
           handlers.onGesture(this);
