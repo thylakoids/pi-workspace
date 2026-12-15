@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createExitControl, requestPresent } from "../extension/exit-control.ts";
-import { checkPendingLaunch, parallelWorkspace, returnToSource, withResumeLock, workspaceLauncher } from "../extension/workspace.ts";
+import { writeRecord } from "../extension/registry.ts";
+import { checkPendingLaunch, parallelWorkspace, presentWorkspace, returnToSource, withResumeLock, workspaceLauncher } from "../extension/workspace.ts";
 import { currentClient, focusTmuxPane } from "../extension/tmux-focus.ts";
 
 function fixture(t: TestContext) {
@@ -44,7 +45,7 @@ test("multiple clients, occupied destinations and detached quit cannot redirect 
   assert.throws(() => focusTmuxPane("%1", "%2", client, args => {
     if (args[0] === "list-clients") return client;
     assert.equal(args[0], "display-message");
-    return args.includes("%1") ? "$0|1|0|0|0" : "$1|1|0|0|0";
+    return args.includes("%1") ? "$0|1|0|0|0|80|%1|100|" : "$1|1|0|0|0|80|%2|123|";
   }), /Shared/);
   assert.throws(() => returnToSource("%2", args => {
     if (args[0] === "list-clients") return client;
@@ -66,11 +67,115 @@ test("a dead launch never switches client or kills anything", async t => {
       if (args[0] === "new-session") return "%2 123";
       if (args[0] === "set-option") return "";
       if (args.includes("%2")) return "123:1:1";
-      return args.at(-1)?.includes("window_width") ? "140 40" : "$0|1|0|0|0";
+      return args.at(-1)?.includes("window_width") ? "140 40" : "$0|1|0|0|0|80|%1|100|";
     },
   }), /Workspace pi-[\w-]+ failed to start \(exit 1\)\. Original session unchanged/);
   assert.ok(commands.includes("new-session"));
   assert.ok(!commands.some(name => /switch|kill|swap/.test(name)));
+});
+
+async function launchedWorkspace(t: TestContext) {
+  const { dir, file } = fixture(t);
+  const client = "%1|11|client-a";
+  const target = { pid: 123, sessionFile: file, idle: false };
+  const state = { server: "80", root: "123", dead: "0", pending: "", switched: false, restored: false, presentations: 0 };
+  let onPresent = () => {};
+  const channel = await createExitControl({
+    target: () => target, shutdown: () => assert.fail(),
+    present: () => { state.presentations++; onPresent(); },
+  });
+  t.after(() => channel.close());
+  const record = { ...target, pane: "%2", cwd: dir, state: "working" as const, updatedAt: 1, exitControl: channel.registration };
+  const signal = new AbortController().signal;
+  const view = { filter: 0, start: 0 };
+  const run = (args: string[]) => {
+    if (args[0] === "list-clients") return client;
+    if (args[0] === "new-session") return "%2 123";
+    if (args[0] === "set-option") {
+      if (args.includes("@pi_panel_pending")) state.pending = args.includes("-pu") ? "" : args[args.indexOf("@pi_panel_pending") + 1]!;
+      if (args.includes("-wu") && args.includes("remain-on-exit")) state.restored = true;
+      return "";
+    }
+    if (args[0] === "switch-client") { state.switched = true; return ""; }
+    assert.equal(args[0], "display-message");
+    const source = args.includes("%1");
+    const values: Record<string, string> = {
+      window_width: "140", window_height: "40", pid: state.server, pane_id: source ? "%1" : "%2",
+      session_id: source ? "$0" : "$1", session_attached: source ? "1" : "0", window_linked: "0", session_grouped: "0",
+      pane_pid: source ? "100" : state.root, pane_dead: source ? "0" : state.dead, pane_dead_status: "1",
+      "@pi_panel_pending": source ? "" : state.pending,
+    };
+    return args.at(-1)!.replace(/#\{([^}]+)\}/g, (_, key) => values[key] ?? "");
+  };
+  return { state, target, onPresent: (action: () => void) => { onPresent = action; },
+    launch: (sessionId = "matching") => {
+      writeRecord(dir, { ...record, sessionId });
+      return parallelWorkspace({ source: "%1", registry: dir, agentDir: dir, signal, view, run,
+        row: { key: "closed:file", state: "closed", cwd: dir, name: "target", updatedAt: 1, sessionFile: file, sessionId: "matching" } });
+    },
+    present: () => presentWorkspace("%1", client, record, view, run, signal),
+  };
+}
+
+test("a matching registry record cannot override a dead or replaced launch pane", async t => {
+  for (const change of [{ dead: "1" }, { root: "456" }]) {
+    const { state, launch } = await launchedWorkspace(t);
+    Object.assign(state, change);
+    await assert.rejects(launch(), /Workspace pi-[\w-]+ failed to start/);
+    assert.equal(state.presentations, 0);
+    assert.equal(state.restored, false);
+    assert.equal(state.switched, false);
+  }
+});
+
+test("a parallel launch refuses a different session at the same path", async t => {
+  const { state, launch } = await launchedWorkspace(t);
+  await assert.rejects(launch("replacement"), /session changed/i);
+  assert.equal(state.presentations, 0);
+  assert.equal(state.switched, false);
+});
+
+test("a failed handshake keeps launch diagnostics until a later verified switch", async t => {
+  const { state, launch, target, present } = await launchedWorkspace(t);
+  const file = target.sessionFile;
+  target.sessionFile = "different";
+  await assert.rejects(launch(), /Workspace pi-[\w-]+.*session changed/);
+  assert.equal(state.switched, false);
+  assert.equal(state.restored, false);
+  const retry = () => checkPendingLaunch(file, () => state.pending + "|$1|0");
+  assert.throws(retry, /Already starting/);
+  target.sessionFile = file;
+  await present();
+  assert.equal(state.switched, true);
+  assert.equal(state.restored, true);
+  assert.doesNotThrow(retry);
+});
+
+test("a ready parallel launch clears its marker and restores exit behavior", async t => {
+  const { state, launch } = await launchedWorkspace(t);
+  await launch();
+  assert.equal(state.presentations, 1);
+  assert.equal(state.restored, true);
+  assert.equal(state.pending, "");
+  assert.equal(state.switched, true);
+});
+
+test("a shell-hosted live Pi can switch without touching the pane's launch options", async t => {
+  const { state, present } = await launchedWorkspace(t);
+  state.root = "456";
+  await present();
+  assert.equal(state.switched, true);
+  assert.equal(state.restored, false);
+});
+
+test("a respawn or server change during presentation cannot redirect focus", async t => {
+  for (const change of [{ root: "456" }, { server: "81" }]) {
+    const { state, onPresent, present } = await launchedWorkspace(t);
+    onPresent(() => { Object.assign(state, change); });
+    await assert.rejects(present(), /changed/);
+    assert.equal(state.presentations, 1);
+    assert.equal(state.switched, false);
+  }
 });
 
 test("parallel resume distinguishes script installations, bundled executables, and removed launchers", () => {

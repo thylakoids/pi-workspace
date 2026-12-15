@@ -6,11 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { currentClient, focusTmuxPane } from "../extension/tmux-focus.ts";
 
+test("an incomplete client identity cannot select a fallback client", () => {
+  for (const client of ["%1|11|", "%1||client-a"]) {
+    assert.throws(() => currentClient("%1", () => client), /client/);
+  }
+});
+
 test("focus reports tmux failures instead of pretending the client switched", () => {
   assert.throws(() => focusTmuxPane("%1", "%42", "%1|11|test-client", args => {
     if (args[0] === "list-clients") return "%1|11|test-client";
     if (args[0] === "switch-client") throw new Error("client unavailable");
-    return args.includes("%1") ? "$1|1|0|0|0" : "$2|0|0|0|0";
+    return args.includes("%1") ? "$1|1|0|0|0|80|%1|100|" : "$2|0|0|0|0|80|%42|123|";
   }), /unavailable/);
 });
 

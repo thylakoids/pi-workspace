@@ -77,18 +77,24 @@ export async function parallelWorkspace(options: {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     signal.throwIfAborted();
-    const record = readRecord(registry, pid);
-    if (record?.exitControl && record.pane === pane && record.sessionFile === row.sessionFile) {
-      run(["set-option", "-pu", "-t", pane, "@pi_panel_pending", ";",
-        "set-option", "-wu", "-t", pane, "remain-on-exit"]);
-      await presentWorkspace(source, client, record, options.view, run, signal);
-      return;
-    }
     const [observedPid, dead, status] = run(["display-message", "-p", "-t", pane,
       "#{pane_pid}:#{pane_dead}:#{pane_dead_status}"]).trim().split(":");
     if (observedPid !== String(pid) || dead !== "0") {
       const exit = /^\d+$/.test(status ?? "") ? " (exit " + status + ")" : "";
       throw new Error("Workspace " + name + " failed to start" + exit + ". Original session unchanged.");
+    }
+    const record = readRecord(registry, pid);
+    if (record?.exitControl && record.pane === pane && record.sessionFile === row.sessionFile) {
+      if (row.sessionId && record.sessionId && row.sessionId !== record.sessionId) {
+        throw new Error("Workspace " + name + " session changed during startup. Original session unchanged.");
+      }
+      try {
+        await presentWorkspace(source, client, record, options.view, run, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        throw new Error("Workspace " + name + ". " + (error instanceof Error ? error.message : String(error)), { cause: error });
+      }
+      return;
     }
     await pause(120, undefined, { signal });
   }
@@ -100,11 +106,18 @@ export async function presentWorkspace(source: string, client: string, record: R
   run: RunTmux, signal: AbortSignal): Promise<void> {
   const { pane, exitControl, pid, sessionFile } = record;
   if (!pane || !exitControl) throw new Error("Reload the target Pi before switching.");
-  verifyRoute(source, pane, client, run);
-  const server = run(["display-message", "-p", "-t", source, "#{pid}"]).trim();
+  const { server, root } = verifyRoute(source, pane, client, run);
   await requestPresent(exitControl, { pid, sessionFile }, { ...view, server, pane });
   signal.throwIfAborted();
-  focusTmuxPane(source, pane, client, run);
+  focusTmuxPane(source, pane, client, run, target => {
+    // A respawn keeps its pane id. An ordinary Pi may be a child of a shell.
+    if (target.server !== server || target.root !== root) throw new Error("The target tmux pane changed.");
+    // Also finish a launch that became ready after the original wait timed out.
+    if (target.pending && root === String(pid)) {
+      run(["set-option", "-wu", "-t", pane, "remain-on-exit", ";",
+        "set-option", "-pu", "-t", pane, "@pi_panel_pending"]);
+    }
+  });
 }
 
 /** A timed-out launch may be waiting for project trust. Do not start another copy. */
