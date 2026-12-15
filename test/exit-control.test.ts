@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createServer, createConnection } from "node:net";
-import { createExitControl, requestExit, requestInterrupt } from "../extension/exit-control.ts";
+import { createExitControl, requestExit, requestInterrupt, requestPresent } from "../extension/exit-control.ts";
 import { stopRegisteredSession } from "../extension/exit.ts";
 import { writeRecord, removeRecord } from "../extension/registry.ts";
 import { rowFromRecord } from "../extension/live.ts";
@@ -51,6 +51,19 @@ test("the target rechecks Idle and session file even if registry still says Idle
   await assert.rejects(Promise.resolve(stopRegisteredSession(f.dir, f.row)), /session changed/);
   await assert.rejects(requestExit(f.server.registration, { ...f.target, pid: 1 }), /session changed/);
   assert.equal(f.shutdowns(), 0);
+});
+
+test("a replacement conversation at the same path rejects presentation and interruption", async t => {
+  const old = { pid: 42, sessionFile: "/same", sessionId: "old", mainRun: "run", idle: false };
+  const calls: string[] = [];
+  const server = await createExitControl({
+    target: () => ({ ...old, sessionId: "new" }), shutdown: () => calls.push("exit"),
+    present: () => calls.push("present"), interrupt: () => calls.push("interrupt"),
+  });
+  t.after(() => server.close());
+  await assert.rejects(requestPresent(server.registration, old, { server: "1", pane: "%1", filter: 0, start: 0 }), /session changed/);
+  await assert.rejects(requestInterrupt(server.registration, old, "run"), /session changed/);
+  assert.deepEqual(calls, []);
 });
 
 test("changed registrations, removed records and Working rows refuse exit", async t => {

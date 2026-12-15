@@ -21,6 +21,8 @@ test("current identity follows the host process or resumed session file, not cwd
   assert.equal(rowFromRecord({ ...record, sessionFile: host.sessionFile }, host).current, true);
   assert.equal(rowFromRecord({ ...record, sessionFile: "/sessions/other.jsonl" }, host).current, false);
   assert.equal(rowFromRecord(record, { pid: 10 }).current, false, "two missing files are not the same session");
+  assert.equal(rowFromRecord({ ...record, sessionFile: host.sessionFile, sessionId: "new" },
+    { ...host, sessionId: "old" }).current, false, "a reused path is not the same session");
 });
 
 test("current row is initially visible and keeps its filled dot after the cursor moves", async () => {

@@ -61,8 +61,9 @@ The tmux checks now reorder a visible Sessions row between mouse-down and mouse-
 
 - Open an unmounted Sessions list via Enter. Verify Main receives text, the list shows its unfocused hint and an existing Side draft stays unchanged. An unfocused rename must keep its draft without drawing a second cursor.
 - Refresh an empty list or reload a running target between paint and input. Old clicks and row shortcuts must not transfer to another instance. An unsaved title blocks remote exit.
-- Exercise a new question during a pending steer, an expired question during editing, and a delayed failure after replacement. Submit only the choice that has been painted for the current request.
-- Resize while reading a wrapped message. Roll a 500-line live history forward, then load full history. When the original adjacent lines identify a unique position, retain it. Repeated or missing pairs can only preserve the previous index.
-- Simulate a failed presentation, a replaced tmux pane and a changed server. Preserve launch diagnostics on a failed handshake and clear the pending marker on verified retry.
+- Exercise a question during a pending steer, expiry during editing, and a delayed failure after replacement. A burst of keys must never stop the replacement worker, clear a hidden draft or submit restored text before repaint. Verify that a long option keeps its marker in a short pane and its full text is scrollable.
+- Resize while reading a wrapped message. Roll 500 visible entries forward through identical tool calls. Check that live and saved output use matching positions, including after resume. If the pinned entry drops out, show the first available entry after the gap. Restore the pinned position on completion unless the reader has scrolled elsewhere.
+- Replace a conversation at the same path during a control request. Verify that presentation, interruption and exit reject a changed session ID. A replacement file created during shutdown must survive cleanup.
+- Simulate cancellation, a client leaving the source pane, a replaced tmux pane and a changed server. Preserve launch diagnostics on a failed handshake or switch and clear the pending marker only after a successful switch.
 
 Use the complete acceptance command for the sweep. The UI layer runs through real Pi in both regular and fullscreen tmux; focused tests also model stale history updates and editor ownership directly.

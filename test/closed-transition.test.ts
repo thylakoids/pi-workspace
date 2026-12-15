@@ -19,7 +19,7 @@ function deferred() {
   const promise = new Promise<void>(yes => { resolve = yes; });
   return { promise, resolve };
 }
-async function harness(t: TestContext, late = false, empty = false) {
+async function harness(t: TestContext, late = false, empty = false, replaceOnExit = false) {
   const dir = mkdtempSync(join(tmpdir(), "panel-closed-transition-"));
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = dir;
@@ -35,11 +35,15 @@ async function harness(t: TestContext, late = false, empty = false) {
     for (let i = 0; i < 40; i++) persist(join(dir, "history-" + i + ".jsonl"), "History " + i, 90_000 + i);
   }
   if (empty) writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: "empty", cwd: dir, timestamp: new Date().toISOString() }) + "\n");
+  const target = { pid: process.pid, sessionFile: file, sessionId: empty ? "empty" : "Target session" };
   const controller = await createExitControl({
-    target: () => ({ pid: process.pid, sessionFile: file, idle: true }),
-    shutdown: () => removeRecord(registry, process.pid),
+    target: () => ({ ...target, idle: true }),
+    shutdown: () => {
+      removeRecord(registry, process.pid);
+      if (replaceOnExit) writeFileSync(file, JSON.stringify({ type: "session", id: "replacement", cwd: dir }) + "\n");
+    },
   });
-  writeRecord(registry, { pid: process.pid, sessionFile: file, state: "idle", name: "Target session", cwd: dir, updatedAt: 1, exitControl: controller.registration });
+  writeRecord(registry, { ...target, state: "idle", name: "Target session", cwd: dir, updatedAt: 1, exitControl: controller.registration });
   const scanned = deferred(), release = deferred();
   const list = SessionManager.listAll.bind(SessionManager);
   t.mock.method(SessionManager, "listAll", async (...args: Parameters<typeof SessionManager.listAll>) => {
@@ -103,6 +107,15 @@ test("a history scan started before the target file existed cannot erase a succe
   await until(() => h.screen().includes("Older session"));
   assert.match(h.screen(), /Live 0 +Closed 2/);
   assert.match(h.screen(), /Closed[^]*· Target session/);
+});
+
+test("Idle x leaves a different file created at the same path during shutdown untouched", async t => {
+  const h = await harness(t, false, true, true);
+  await h.scanned;
+  await until(() => h.screen().includes("Closed 41"));
+  await h.exit();
+  assert.ok(existsSync(h.file));
+  assert.doesNotMatch(h.screen(), /Target session/);
 });
 
 test("Idle x deletes a metadata-only session without adding it to Closed", async t => {

@@ -83,7 +83,8 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
     closeExitControl();
     const generation = exitGeneration;
     void createExitControl({
-      target: () => ({ pid: self.pid, sessionFile: ctx?.sessionManager.getSessionFile(), mainRun: self.mainRun,
+      target: () => ({ pid: self.pid, sessionFile: ctx?.sessionManager.getSessionFile(),
+        sessionId: ctx?.sessionManager.getSessionId?.(), mainRun: self.mainRun,
         idle: Boolean(ctx && self.state === "idle" && canReplace(ctx)) }),
       shutdown: () => ctx?.shutdown(),
       interrupt: () => ctx?.abort(),
@@ -419,8 +420,11 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
   };
 
   const exit = async (row: SessionRow) => {
+    const expectedId = row.sessionId ?? (row.sessionFile && sessionFileId(row.sessionFile));
     await stopRegisteredSession(registry, row);
-    if (discardEmptySession(row.sessionFile)) {
+    // A replacement at the same path must survive cleanup and keep its own title.
+    const sessionId = row.sessionFile && sessionFileId(row.sessionFile);
+    if (!sessionId || sessionId !== expectedId || discardEmptySession(row.sessionFile)) {
       editClosed(`closed:${row.sessionFile ?? row.key}`, null);
       rowsSource.refresh();
       return;
@@ -430,7 +434,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
       const closed: SessionRow = {
         ...row, current: false,
         state: "closed",
-        sessionId: row.sessionFile ? sessionFileId(row.sessionFile) : undefined,
+        sessionId,
         key: `closed:${row.sessionFile ?? row.key}`,
         updatedAt: Date.now(),
         workingSince: undefined,

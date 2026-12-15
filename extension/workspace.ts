@@ -104,20 +104,18 @@ export async function parallelWorkspace(options: {
 
 export async function presentWorkspace(source: string, client: string, record: RegistryRecord, view: PanelView,
   run: RunTmux, signal: AbortSignal): Promise<void> {
-  const { pane, exitControl, pid, sessionFile } = record;
+  const { pane, exitControl, pid } = record;
   if (!pane || !exitControl) throw new Error("Reload the target Pi before switching.");
-  const { server, root } = verifyRoute(source, pane, client, run);
-  await requestPresent(exitControl, { pid, sessionFile }, { ...view, server, pane });
+  const expected = verifyRoute(source, pane, client, run);
   signal.throwIfAborted();
-  focusTmuxPane(source, pane, client, run, target => {
-    // A respawn keeps its pane id. An ordinary Pi may be a child of a shell.
-    if (target.server !== server || target.root !== root) throw new Error("The target tmux pane changed.");
-    // Also finish a launch that became ready after the original wait timed out.
-    if (target.pending && root === String(pid)) {
-      run(["set-option", "-wu", "-t", pane, "remain-on-exit", ";",
-        "set-option", "-pu", "-t", pane, "@pi_panel_pending"]);
-    }
-  });
+  await requestPresent(exitControl, record, { ...view, server: expected.server, pane });
+  signal.throwIfAborted();
+  const target = focusTmuxPane(source, pane, client, run, expected);
+  // Keep launch diagnostics until the switch succeeds, including on a later retry.
+  if (target.pending && target.root === String(pid)) {
+    run(["set-option", "-wu", "-t", pane, "remain-on-exit", ";",
+      "set-option", "-pu", "-t", pane, "@pi_panel_pending"]);
+  }
 }
 
 /** A timed-out launch may be waiting for project trust. Do not start another copy. */

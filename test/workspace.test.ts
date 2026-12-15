@@ -77,8 +77,9 @@ test("a dead launch never switches client or kills anything", async t => {
 async function launchedWorkspace(t: TestContext) {
   const { dir, file } = fixture(t);
   const client = "%1|11|client-a";
-  const target = { pid: 123, sessionFile: file, idle: false };
-  const state = { server: "80", root: "123", dead: "0", pending: "", switched: false, restored: false, presentations: 0 };
+  const target = { pid: 123, sessionFile: file, sessionId: "matching", idle: false };
+  const state = { server: "80", root: "123", dead: "0", pending: "", switched: false, restored: false, presentations: 0,
+    client, leaveOnInspect: false, failSwitch: false };
   let onPresent = () => {};
   const channel = await createExitControl({
     target: () => target, shutdown: () => assert.fail(),
@@ -86,19 +87,26 @@ async function launchedWorkspace(t: TestContext) {
   });
   t.after(() => channel.close());
   const record = { ...target, pane: "%2", cwd: dir, state: "working" as const, updatedAt: 1, exitControl: channel.registration };
-  const signal = new AbortController().signal;
+  const controller = new AbortController();
+  const { signal } = controller;
   const view = { filter: 0, start: 0 };
   const run = (args: string[]) => {
-    if (args[0] === "list-clients") return client;
+    if (args[0] === "list-clients") return state.client;
     if (args[0] === "new-session") return "%2 123";
     if (args[0] === "set-option") {
       if (args.includes("@pi_panel_pending")) state.pending = args.includes("-pu") ? "" : args[args.indexOf("@pi_panel_pending") + 1]!;
       if (args.includes("-wu") && args.includes("remain-on-exit")) state.restored = true;
       return "";
     }
-    if (args[0] === "switch-client") { state.switched = true; return ""; }
+    if (args[0] === "switch-client") {
+      if (state.failSwitch) throw new Error("client unavailable");
+      state.switched = true;
+      return "";
+    }
     assert.equal(args[0], "display-message");
     const source = args.includes("%1");
+    // Switching panes in the source session leaves session_attached unchanged.
+    if (!source && state.leaveOnInspect) state.client = "%3|11|client-a";
     const values: Record<string, string> = {
       window_width: "140", window_height: "40", pid: state.server, pane_id: source ? "%1" : "%2",
       session_id: source ? "$0" : "$1", session_attached: source ? "1" : "0", window_linked: "0", session_grouped: "0",
@@ -107,7 +115,7 @@ async function launchedWorkspace(t: TestContext) {
     };
     return args.at(-1)!.replace(/#\{([^}]+)\}/g, (_, key) => values[key] ?? "");
   };
-  return { state, target, onPresent: (action: () => void) => { onPresent = action; },
+  return { state, target, controller, onPresent: (action: () => void) => { onPresent = action; },
     launch: (sessionId = "matching") => {
       writeRecord(dir, { ...record, sessionId });
       return parallelWorkspace({ source: "%1", registry: dir, agentDir: dir, signal, view, run,
@@ -149,6 +157,44 @@ test("a failed handshake keeps launch diagnostics until a later verified switch"
   assert.equal(state.switched, true);
   assert.equal(state.restored, true);
   assert.doesNotThrow(retry);
+});
+
+test("an already cancelled switch never presents on the target", async t => {
+  const { state, controller, present } = await launchedWorkspace(t);
+  controller.abort();
+  await assert.rejects(present(), { name: "AbortError" });
+  assert.equal(state.presentations, 0);
+  assert.equal(state.switched, false);
+});
+
+test("leaving the source during the initial route check prevents presentation", async t => {
+  const { state, present } = await launchedWorkspace(t);
+  state.leaveOnInspect = true;
+  await assert.rejects(present(), /client/);
+  assert.equal(state.presentations, 0);
+  assert.equal(state.switched, false);
+});
+
+test("leaving the source during the final route check prevents switching", async t => {
+  const { state, onPresent, present } = await launchedWorkspace(t);
+  onPresent(() => { state.leaveOnInspect = true; });
+  await assert.rejects(present(), /client/);
+  assert.equal(state.presentations, 1);
+  assert.equal(state.switched, false);
+});
+
+test("a failed client switch preserves the launch marker until retry", async t => {
+  const { state, launch, present } = await launchedWorkspace(t);
+  state.failSwitch = true;
+  await assert.rejects(launch(), /client unavailable/);
+  assert.equal(state.switched, false);
+  assert.ok(state.pending);
+  assert.equal(state.restored, false);
+  state.failSwitch = false;
+  await present();
+  assert.equal(state.switched, true);
+  assert.equal(state.pending, "");
+  assert.equal(state.restored, true);
 });
 
 test("a ready parallel launch clears its marker and restores exit behavior", async t => {

@@ -24,7 +24,7 @@ async function harness(t: TestContext) {
   const context: any = {
     mode: "tui", hasUI: true, isIdle: () => idle,
     shutdown: () => { shutdowns++; hooks.get("session_shutdown")!({ reason: "quit" }, context); },
-    sessionManager: { getSessionFile: () => file, getSessionName: () => "Fixture Pi", getSessionDir: () => join(dir, "sessions"), usesDefaultSessionDir: () => false },
+    sessionManager: { getSessionId: () => "original", getSessionFile: () => file, getSessionName: () => "Fixture Pi", getSessionDir: () => join(dir, "sessions"), usesDefaultSessionDir: () => false },
     ui: { notify() {}, setEditorComponent() {}, custom: (build: Function) => new Promise<void>(resolve => {
       finish = () => { view?.dispose(); resolve(); };
       view = build({ terminal: { rows: 30 }, requestRender() {} }, theme, {}, finish);
@@ -105,6 +105,14 @@ test("an unchanged path and control channel cannot authorize exit of a replaceme
   const target = rowFromRecord(h.record()!);
   target.sessionId = "different-session";
   await assert.rejects(async () => stopRegisteredSession(h.registry, target), /registration changed/);
+  assert.equal(h.shutdowns(), 0);
+});
+
+test("the target rechecks the session ID at the time of exit even when path and registry are unchanged", async t => {
+  const h = await harness(t);
+  const row = rowFromRecord(h.record()!);
+  h.context.sessionManager.getSessionId = () => "replacement";
+  await assert.rejects(Promise.resolve(stopRegisteredSession(h.registry, row)), /session changed/);
   assert.equal(h.shutdowns(), 0);
 });
 

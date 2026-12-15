@@ -11,9 +11,12 @@ export interface ExitControl {
 }
 export interface PanelView { width?: number; filter: number; start: number; focusList?: boolean }
 export interface Presentation extends PanelView { server: string; pane: string }
-export interface ExitTarget {
+interface SessionTarget {
   pid: number;
   sessionFile?: string;
+  sessionId?: string;
+}
+export interface ExitTarget extends SessionTarget {
   idle: boolean;
   mainRun?: string;
 }
@@ -56,7 +59,8 @@ export async function createExitControl(options: {
           throw new Error("This Pi instance changed or is unavailable. Reload the target and refresh the panel.");
         }
         const current = options.target();
-        if (request.pid !== current.pid || request.sessionFile !== current.sessionFile) {
+        if (request.pid !== current.pid || request.sessionFile !== current.sessionFile ||
+            (request.sessionId !== undefined && request.sessionId !== current.sessionId)) {
           throw new Error("The target session changed. Refresh the panel.");
         }
         if (request.action === "interrupt") {
@@ -113,19 +117,19 @@ export async function createExitControl(options: {
 }
 
 /** A failed channel never falls back to sending a signal to its PID. */
-export function requestExit(control: ExitControl, target: Pick<ExitTarget, "pid" | "sessionFile">): Promise<void> {
+export function requestExit(control: ExitControl, target: SessionTarget): Promise<void> {
   return requestControl(control, target, { action: "exit" });
 }
 
-export function requestPresent(control: ExitControl, target: Pick<ExitTarget, "pid" | "sessionFile">, view: Presentation) {
+export function requestPresent(control: ExitControl, target: SessionTarget, view: Presentation) {
   return requestControl(control, target, { action: "present", view });
 }
 
-export function requestInterrupt(control: ExitControl, target: Pick<ExitTarget, "pid" | "sessionFile">, mainRun: string) {
+export function requestInterrupt(control: ExitControl, target: SessionTarget, mainRun: string) {
   return requestControl(control, target, { action: "interrupt", mainRun });
 }
 
-function requestControl(control: ExitControl, target: Pick<ExitTarget, "pid" | "sessionFile">,
+function requestControl(control: ExitControl, target: SessionTarget,
   request: { action: "exit" } | { action: "present"; view: Presentation } | { action: "interrupt"; mainRun: string }): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(control.endpoint);
@@ -141,7 +145,8 @@ function requestControl(control: ExitControl, target: Pick<ExitTarget, "pid" | "
     const timer = setTimeout(() => finish(new Error("The target Pi did not answer. Reload the target and refresh the panel.")), DEADLINE_MS);
     socket.on("error", () => finish(new Error("Cannot contact this Pi instance. Reload the target and refresh the panel.")));
     socket.on("end", () => { if (!finished) finish(new Error("The target Pi closed without confirming the request. Refresh the panel.")); });
-    socket.on("connect", () => socket.write(JSON.stringify({ ...request, token: control.token, pid: target.pid, sessionFile: target.sessionFile }) + "\n"));
+    const { pid, sessionFile, sessionId } = target;
+    socket.on("connect", () => socket.write(JSON.stringify({ ...request, token: control.token, pid, sessionFile, sessionId }) + "\n"));
     socket.on("data", chunk => {
       text += chunk.toString("utf8");
       if (text.length > MAX_MESSAGE) { finish(new Error("Invalid response from the target Pi.")); return; }

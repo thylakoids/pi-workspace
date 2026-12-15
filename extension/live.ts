@@ -46,7 +46,7 @@ function firstUserMessage(sessionFile: string): string | undefined {
 }
 
 /** Turn a registry record into a panel row. */
-export function rowFromRecord(record: RegistryRecord, host?: Pick<RegistryRecord, "pid" | "sessionFile">): SessionRow {
+export function rowFromRecord(record: RegistryRecord, host?: Pick<RegistryRecord, "pid" | "sessionFile" | "sessionId">): SessionRow {
   const named = record.name?.trim();
   const fromFile = named ? undefined : record.sessionFile ? cachedFirstUserMessage(record.sessionFile) : undefined;
   return {
@@ -56,7 +56,8 @@ export function rowFromRecord(record: RegistryRecord, host?: Pick<RegistryRecord
     state: record.state,
     background: record.background,
     mainRun: record.mainRun,
-    current: Boolean(host && (record.pid === host.pid || (host.sessionFile && record.sessionFile === host.sessionFile))),
+    current: Boolean(host && (!host.sessionId || !record.sessionId || host.sessionId === record.sessionId) &&
+      (record.pid === host.pid || (host.sessionFile && record.sessionFile === host.sessionFile))),
     name: named || fromFile || "(new session)",
     cwd: record.cwd,
     updatedAt: record.updatedAt,
@@ -92,7 +93,7 @@ export function withoutLiveDuplicates(closed: SessionRow[], live: SessionRow[]):
 /** Poll live metadata once; drawing and editing consume the resulting snapshot. */
 export function createRowsSource(
   readLive: () => RegistryRecord[], readClosed: () => SessionRow[] | undefined,
-  host?: Pick<RegistryRecord, "pid" | "sessionFile">,
+  host?: Pick<RegistryRecord, "pid" | "sessionFile" | "sessionId">,
 ) {
   let live: SessionRow[] = [], closed: SessionRow[] | undefined;
   const source = { rows: [] as SessionRow[], version: 0, refresh() {

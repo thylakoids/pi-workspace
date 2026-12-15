@@ -27,7 +27,7 @@ export function stopRegisteredSession(dir: string, row: SessionRow, control: Pro
         record.exitControl?.endpoint !== expected.endpoint || record.exitControl?.token !== expected.token) {
       throw new Error("This session's registration changed or disappeared; refusing to stop it. Refresh the panel.");
     }
-    return requestExit(expected, { pid, sessionFile: row.sessionFile });
+    return requestExit(expected, record);
   }
   // Compatibility for previously registered Linux instances only. New instances
   // use target-owned shutdown; an unavailable channel must never enter this path.
