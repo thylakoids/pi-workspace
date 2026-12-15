@@ -173,6 +173,45 @@ test("generation preserves a failed draft and cancels on disposal or target remo
   }
 });
 
+test("a live rename rechecks its registration and file before saving between list polls", async t => {
+  const { file } = session(t, ["Example"]);
+  const dir = join(file, "..", "agent");
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  const registry = registryDir(dir);
+  const record = { pid: process.pid, state: "idle" as const, name: "Old name", sessionId: "selected", sessionFile: file,
+    updatedAt: 1, cwd: dir, exitControl: { endpoint: "/old", token: "one" } };
+  const hooks = new Map(), commands = new Map();
+  extension({ on: (event, cb) => hooks.set(event, cb), registerCommand: (name, cmd) => commands.set(name, cmd),
+    setSessionName: () => assert.fail("unexpected write to current Pi") } as any);
+  let component: any;
+  t.after(() => {
+    component?.dispose();
+    hooks.get("session_shutdown")?.();
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous;
+  });
+  const original = readFileSync(file, "utf8");
+  for (const change of ["reload", "replace"]) {
+    writeRecord(registry, record);
+    await commands.get("sessions").handler("", {
+      mode: "tui", sessionManager: { getSessionDir: () => dir, usesDefaultSessionDir: () => false },
+      ui: { notify: assert.fail, async custom(factory: any) {
+        component = factory({ terminal: { rows: 20, columns: 160 }, requestRender() {} }, theme, {}, () => {});
+        component.render(80);
+        component.handleInput("r");
+        component.handleInput("X");
+        if (change === "reload") writeRecord(registry, { ...record, exitControl: { endpoint: "/new", token: "two" } });
+        else writeFileSync(file, original.replace('"selected"', '"replacement"'));
+        component.handleInput("\r");
+        await settled();
+        component.dispose();
+      } },
+    });
+    await settled();
+    assert.equal(SessionManager.open(file).getSessionName(), "Old name", change);
+  }
+});
+
 test("saving the current session rename updates Pi's in-memory name and survives the next turn", async t => {
   const { file } = session(t, ["Current session naming"]);
   const agentDir = join(file, "..", "agent");

@@ -73,8 +73,14 @@ interface Node {
 
 type RowNode = Node & { row: SessionRow };
 
+// A reload can replace the control channel without changing the PID, file or pane.
+function targetId(row: SessionRow): string {
+  return JSON.stringify([row.key, row.sessionId, row.sessionFile, row.processIdentity, row.pane,
+    row.exitControl?.endpoint, row.exitControl?.token]);
+}
+
 function sameTarget(a: SessionRow, b: SessionRow): boolean {
-  return a.key === b.key && a.sessionId === b.sessionId && a.sessionFile === b.sessionFile && a.processIdentity === b.processIdentity;
+  return targetId(a) === targetId(b);
 }
 
 function createInput(value = ""): Input {
@@ -483,7 +489,7 @@ export class SessionsPanel {
         if (this.scroll === "reveal" || (actsOnRow && isKeyRepeat(data))) return;
         const { row, position } = this.selected ?? {};
         // Reveal a changed or off-screen target before accepting a fresh keypress.
-        const changed = actsOnRow && previous && row && (!sameTarget(previous, row) ||
+        const changed = actsOnRow && row && (!previous ? !!this.frameCache : !sameTarget(previous, row) ||
           (key === "x" && (previous.state !== row.state || previous.background !== row.background || previous.mainRun !== row.mainRun)));
         const hidden = this.scroll === "wheel" && position !== undefined &&
           (position < this.windowStart || position >= this.windowStart + this.pageSize);
@@ -524,7 +530,7 @@ export class SessionsPanel {
   clickTarget(x: number, y: number) {
     if (y === 1 && !this.searching) return "filter:" + this.tabHits.find(hit => x >= hit.start && x < hit.end)?.filter;
     const row = this.hits.get(y);
-    return row ? JSON.stringify([row.key, row.sessionId, row.sessionFile, row.processIdentity]) : undefined;
+    return row && targetId(row);
   }
 
   async pointer(x: number, y: number, wheel = 0): Promise<void> {
@@ -558,6 +564,8 @@ export class SessionsPanel {
       await this.runPending("open", this.open(node.row, true));
     }
   }
+
+  get hasRenameDraft(): boolean { return this.rename !== null; }
 
   isEditingText(): boolean { return this.searching || this.rename !== null || this.help || this.confirmation !== null; }
 
@@ -596,16 +604,20 @@ export class SessionsPanel {
       if (a.state === "idle" && a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
       return rank(a) - rank(b);
     });
+    this.projection = null;
     if (this.rename) {
       const editing = this.rename.row;
-      const target = this.sourceRows.find(row => {
-        if (editing.sessionId && row.sessionId && editing.sessionId !== row.sessionId) return false;
-        return editing.sessionFile ? row.sessionFile === editing.sessionFile : row.key === editing.key;
-      });
-      if (target) this.rename.row = target;
+      // A live session can close while being renamed. Only follow it if the
+      // same file is still visible in the current filter and search results.
+      const { byId } = this.view();
+      const target = byId.get(editing.key)?.row;
+      const closed = editing.state !== "closed" && editing.sessionFile
+        ? byId.get("closed:" + editing.sessionFile)?.row : undefined;
+      if (target && sameTarget(editing, target)) this.rename.row = target;
+      else if (closed && closed.sessionFile === editing.sessionFile &&
+          (!editing.sessionId || editing.sessionId === closed.sessionId)) this.rename.row = closed;
       else { this.rename.generation?.abort(); this.rename = null; this.error = "This session is no longer in the list."; }
     }
-    this.projection = null;
     this.revision++;
   }
 
@@ -734,7 +746,8 @@ export class SessionsPanel {
           : row.current && row.state === "working" ? "● " + age : age;
         const room = Math.max(1, metaWidth - 1 - visibleWidth(time));
         const meta = padEndVisible(mark(shortCwd(row.cwd, room)), room) + " " + time;
-        const name = editing ? this.rename!.input.render(nameWidth)[0]! : mark(truncateToWidth(row.name, nameWidth, "…"));
+        const name = editing && this.focused ? this.rename!.input.render(nameWidth)[0]!
+          : mark(truncateToWidth(editing ? this.rename!.input.getValue() : row.name, nameWidth, "…"));
         this.hits.set(3 + body.length, row);
         if (isSelected) {
           const title = padEndVisible(`${this.focused ? "❯" : " "} ${glyph} ${name}`, titleWidth);

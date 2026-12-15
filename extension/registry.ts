@@ -10,6 +10,7 @@ export interface RegistryRecord {
   /** Private, instance-authenticated shutdown channel. */
   exitControl?: ExitControl;
   sessionFile?: string;
+  sessionId?: string;
   name?: string;
   cwd: string;
   state: "working" | "idle";
@@ -34,7 +35,7 @@ export function readRecord(dir: string, pid: number): RegistryRecord | undefined
     const record = JSON.parse(readFileSync(recordPath(dir, pid), "utf8"));
     if (!record || record.pid !== pid || typeof record.cwd !== "string" ||
       !["working", "idle"].includes(record.state) || !Number.isFinite(record.updatedAt)) return undefined;
-    for (const key of ["name", "sessionFile", "pane", "processIdentity", "mainRun"]) {
+    for (const key of ["name", "sessionFile", "sessionId", "pane", "processIdentity", "mainRun"]) {
       if (record[key] !== undefined && typeof record[key] !== "string") return undefined;
     }
     if (record.background !== undefined && !["Side", "Agents"].includes(record.background)) return undefined;

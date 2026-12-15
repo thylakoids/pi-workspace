@@ -162,6 +162,53 @@ test("a reused process key cannot inherit a click from the previous frame", asyn
   assert.deepEqual(calls, []);
 });
 
+test("reloading the same PID and file invalidates pending row actions", async () => {
+  for (const input of ["x", "r", "\r", "click"]) {
+    const target = row({ sessionFile: "/a.jsonl", pane: "%4", exitControl: { endpoint: "/old", token: "one" } });
+    const { instance, calls } = panel(() => [target]);
+    const draw = () => instance.render(theme, 40, 12);
+    const y = draw().findIndex(l => l.includes(target.name));
+    const pressed = instance.clickTarget(6, y);
+    target.exitControl = { endpoint: "/new", token: "two" };
+    if (input === "click") await instance.pointer(6, y);
+    else await instance.handleInput(input);
+    assert.deepEqual(calls, [], input);
+    assert.equal(instance.isEditingText(), false);
+    draw();
+    assert.notEqual(instance.clickTarget(6, y), pressed);
+    await instance.pointer(6, y);
+    assert.deepEqual(calls, ["focus"]);
+  }
+});
+
+test("an empty list must render its first arrival before a shortcut acts on it", async () => {
+  for (const key of ["x", "r", "\r"]) {
+    const rows: SessionRow[] = [];
+    const { instance, calls } = panel(() => rows);
+    instance.render(theme, 40, 12);
+    rows.push(row());
+    instance.needsRedraw(theme, 40, 12);
+    await instance.handleInput(key);
+    assert.deepEqual(calls, []);
+    assert.equal(instance.isEditingText(), false);
+  }
+});
+
+test("rename gives the cursor back to Main on blur and restores its draft on return", async () => {
+  const { instance } = panel(() => [row({ name: "abc" })]);
+  const screen = () => instance.render(theme, 40, 12).join("\n");
+  await instance.handleInput("r");
+  await instance.handleInput("X");
+  await instance.handleInput("\x1b[D");
+  const editing = screen();
+  assert.ok(editing.includes(CURSOR_MARKER));
+  instance.setFocused(false);
+  assert.match(screen(), /abcX/);
+  assert.ok(!screen().includes(CURSOR_MARKER));
+  instance.setFocused(true);
+  assert.equal(screen(), editing);
+});
+
 test("a refresh cannot redirect a row shortcut before the replacement is painted", async () => {
   for (const key of ["x", "r", "\r"]) {
     const rows = [row({ key: "old" }), row({ key: "other" })];
@@ -1281,6 +1328,35 @@ test("a rename draft cannot transfer to a different session at the same path", a
   await instance.handleInput("\r");
   assert.deepEqual(calls, []);
   assert.equal(instance.isEditingText(), false);
+});
+
+test("a draft cannot follow a reused fileless PID or a reloaded workspace", async () => {
+  for (const sessionFile of [undefined, "/tmp/example.jsonl"]) {
+    const target = row({ sessionFile, exitControl: { endpoint: "/old", token: "old" } });
+    const { instance, calls } = panel(() => [target]);
+    instance.render(theme, 40, 12);
+    await instance.handleInput("r");
+    await instance.handleInput("draft");
+    target.exitControl = { endpoint: "/new", token: "new" };
+    await instance.handleInput("\r");
+    assert.deepEqual(calls, []);
+    assert.equal(instance.isEditingText(), false);
+  }
+});
+
+test("an edit that leaves the active filter cannot be saved on a hidden session", async () => {
+  const target = row({ name: "Live target", sessionFile: "/tmp/example.jsonl" });
+  const { instance, calls } = panel(() => [target, row({key: "live:2", name: "Second"})]);
+  await instance.handleInput("\t");
+  instance.render(theme, 40, 12);
+  await instance.handleInput("r");
+  await instance.handleInput("draft");
+  target.key = "closed:/tmp/example.jsonl";
+  target.state = "closed";
+  await instance.handleInput("\r");
+  assert.deepEqual(calls, []);
+  assert.equal(instance.isEditingText(), false);
+  assert.match(instance.errorText()!, /no longer/);
 });
 
 test("a changed or missing confirmation target cannot be deleted", async () => {

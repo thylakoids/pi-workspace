@@ -48,6 +48,15 @@ async function harness(t: TestContext) {
     working: () => { idle = false; hooks.get("agent_start")!(); },
     changeSession: () => { file = "/fixture/replacement.jsonl"; },
     async reload() { hooks.get("session_shutdown")!({ reason: "reload" }, context); install(); await start(); },
+    async editTitle() {
+      opened = commands.get("sessions").handler("", context);
+      await until(() => Boolean(view));
+      view.render(120);
+      view.handleInput("r");
+      view.handleInput("draft");
+      assert.match(view.render(120).join(""), /draft/);
+      return () => view.handleInput("\x1b");
+    },
     async pressX() {
       opened = commands.get("sessions").handler("", context);
       await until(() => Boolean(view));
@@ -67,6 +76,17 @@ test("production macOS/Linux Idle X-key uses the target's shutdown callback", as
   assert.equal(existsSync(registration.endpoint), false);
 });
 
+test("an Idle workspace with a title draft refuses remote exit until editing ends", async t => {
+  const h = await harness(t);
+  const cancel = await h.editTitle();
+  const target = rowFromRecord(h.record()!);
+  await assert.rejects(Promise.resolve(stopRegisteredSession(h.registry, target)), /no longer idle/);
+  assert.equal(h.shutdowns(), 0);
+  cancel();
+  await stopRegisteredSession(h.registry, target);
+  assert.equal(h.shutdowns(), 1);
+});
+
 test("reload gives the same PID a new endpoint and invalidates an old selected row", async t => {
   const h = await harness(t);
   const old = rowFromRecord(h.record()!);
@@ -78,6 +98,14 @@ test("reload gives the same PID a new endpoint and invalidates an old selected r
   assert.equal(h.shutdowns(), 0);
   await stopRegisteredSession(h.registry, rowFromRecord(current));
   assert.equal(h.shutdowns(), 1);
+});
+
+test("an unchanged path and control channel cannot authorize exit of a replacement session", async t => {
+  const h = await harness(t);
+  const target = rowFromRecord(h.record()!);
+  target.sessionId = "different-session";
+  await assert.rejects(async () => stopRegisteredSession(h.registry, target), /registration changed/);
+  assert.equal(h.shutdowns(), 0);
 });
 
 test("target rejects Working and session changes even before its registry refresh", async t => {

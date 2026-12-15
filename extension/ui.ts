@@ -119,11 +119,14 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
   /** Keep the record's session file and name in step with the real session. */
   const syncSession = (force = false) => {
     const file = ctx?.sessionManager.getSessionFile();
+    const sessionId = ctx?.sessionManager.getSessionId?.();
     const record = readRecord(registry, self.pid);
-    if (file && record?.sessionFile === file && record.name && record.name !== self.name) pi.setSessionName(record.name);
+    if (file && record?.sessionFile === file && record.sessionId === sessionId && record.name && record.name !== self.name) {
+      pi.setSessionName(record.name);
+    }
     const name = ctx?.sessionManager.getSessionName();
-    if (force || file !== self.sessionFile || name !== self.name) {
-      Object.assign(self, { sessionFile: file, name });
+    if (force || file !== self.sessionFile || sessionId !== self.sessionId || name !== self.name) {
+      Object.assign(self, { sessionFile: file, sessionId, name });
       publish();
     }
   };
@@ -195,7 +198,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
   let right: RightPanel | undefined;
   let side: SideThread | undefined;
   let status = "";
-  const keepWorkspace = () => Boolean(agents.busy || side?.busy || side?.hasContext || right?.hasDraft);
+  const keepWorkspace = () => Boolean(agents.busy || side?.busy || side?.hasContext || right?.hasDraft || mounted?.hasRenameDraft);
   const canReplace = (context: ExtensionContext) => !self.mainRun && !keepWorkspace() && context.isIdle()
     && !context.hasPendingMessages?.() && !context.ui.getEditorText?.();
   const updateStatus = () => {
@@ -277,6 +280,8 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
   };
   function showPanel(context: ExtensionCommandContext) {
     const focus = !incoming || incoming.focusList === true;
+    // Enter can land in a workspace whose only open pane is Side or Agents.
+    if (!focus) dock.chat();
     if (dock.has("left")) { if (focus) dock.focus("left"); return; }
     // A docked sidebar must not hold Pi's command loop while the editor is active.
     void openPanel(context, focus).catch(error => context.ui.notify(String(error), "error"));
@@ -339,7 +344,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
           remove: removeSession,
           rename,
           generateName: (row, signal) => {
-            if (row.state === "closed") checkClosed(row);
+            checkRenameTarget(row);
             return generateSessionTitle(context, row.sessionFile, readConfig(agentDir).titleModel, signal);
           },
           rescan: () => runScan(context),
@@ -389,7 +394,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
 
   const liveTarget = (row: SessionRow) => {
     const record = readRecord(registry, Number(row.key.slice(5)));
-    if (!record || record.pane !== row.pane || record.sessionFile !== row.sessionFile ||
+    if (!record || record.pane !== row.pane || record.sessionFile !== row.sessionFile || record.sessionId !== row.sessionId ||
         record.exitControl?.token !== row.exitControl?.token || record.exitControl?.endpoint !== row.exitControl?.endpoint) {
       throw new Error("Target changed. Refresh with R.");
     }
@@ -447,9 +452,17 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
     rowsSource.refresh();
   };
 
+  const checkRenameTarget = (row: SessionRow) => {
+    if (row.state === "closed") return checkClosed(row);
+    liveTarget(row);
+    if (row.sessionId && row.sessionFile && sessionFileId(row.sessionFile) !== row.sessionId) {
+      throw new Error("Session file changed or disappeared. Refresh with R.");
+    }
+  };
+
   const rename = (row: SessionRow, next: string) => {
     if (!row.sessionFile) throw new Error("This session has no file to name.");
-    if (row.state === "closed") checkClosed(row);
+    checkRenameTarget(row);
     if (row.sessionFile === self.sessionFile) pi.setSessionName(next);
     else SessionManager.open(row.sessionFile).appendSessionInfo(next);
     const key = "closed:" + row.sessionFile;
@@ -469,7 +482,7 @@ export default function registerPanels(pi: ExtensionAPI, agents = new Agents()) 
       publish();
     } else if (Number.isInteger(pid)) {
       const live = readRecord(registry, pid);
-      if (live?.sessionFile === row.sessionFile) {
+      if (live?.sessionFile === row.sessionFile && live.sessionId === row.sessionId && live.exitControl?.token === row.exitControl?.token) {
         try {
           writeRecord(registry, { ...live, name: next, updatedAt: Date.now() });
         } catch {

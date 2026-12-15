@@ -23,7 +23,7 @@ export function stopRegisteredSession(dir: string, row: SessionRow, control: Pro
   if (row.exitControl) {
     const record = readRecord(dir, pid);
     const expected = row.exitControl;
-    if (!record || record.state !== "idle" || record.sessionFile !== row.sessionFile ||
+    if (!record || record.state !== "idle" || record.sessionFile !== row.sessionFile || record.sessionId !== row.sessionId ||
         record.exitControl?.endpoint !== expected.endpoint || record.exitControl?.token !== expected.token) {
       throw new Error("This session's registration changed or disappeared; refusing to stop it. Refresh the panel.");
     }

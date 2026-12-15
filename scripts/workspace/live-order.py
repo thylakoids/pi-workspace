@@ -223,6 +223,30 @@ try:
     wait(lambda: "← sessions" in screen(panes["Alpha"]))
     print("PASS live mouse order, Sessions focus and keyboard handoff", mode)
 
+    # A destination without a mounted list must show Main focus from its first frame.
+    p = panes["Bravo"]
+    tm("send-keys", "-t", p, "q")
+    wait(lambda: "Sessions" not in screen(p))
+    tm("send-keys", "-t", p, "/side", "Enter")
+    wait(lambda: "Ctrl+/ main" in screen(p))
+    tm("send-keys", "-t", p, "side-draft")
+    wait(lambda: "side-draft" in screen(p))
+    p = panes["Alpha"]
+    tm("send-keys", "-t", p, "Left", "Home", "Down", "Down")
+    wait(lambda: "❯ ○ Bravo" in screen(p))
+    tm("send-keys", "-t", p, "Enter")
+    q = panes["Bravo"]
+    wait(lambda: tm("list-clients", "-F", "#{pane_id}") == q and "← sessions" in screen(q))
+    tm("send-keys", "-t", q, "draft-check")
+    wait(lambda: "draft-check" in screen(q))
+    assert "Ctrl+/ side" in screen(q) and "side-draft" in screen(q)
+    assert "side-draftdraft-check" not in screen(q)
+    tm("send-keys", "-t", q, "C-u", "Left", "Home")
+    wait(lambda: "❯ ○ Alpha" in screen(q))
+    tm("send-keys", "-t", q, "Enter")
+    wait(lambda: tm("list-clients", "-F", "#{pane_id}") == p and "← sessions" in screen(p))
+    print("PASS first mount reports the real Main focus", mode)
+
     # In-place resume replaces the extension and must restore real keyboard focus.
     p = panes["Alpha"]
     wait(lambda: "← sessions" in screen(p) and "· Archive" in screen(p))

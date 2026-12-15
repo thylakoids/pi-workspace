@@ -182,7 +182,8 @@ export class WorkspaceLayout {
         onHandle: handle => {
           if (!slot || this.slots[edge] !== slot) { handle.hide(); return; }
           slot.handle = handle;
-          if (focus) this.focus(edge);
+          // Non-capturing overlays receive no initial blur from Pi.
+          if (!focus || !this.focus(edge)) slot.pane.setFocused(false);
         },
       });
     } finally { dispose(); }

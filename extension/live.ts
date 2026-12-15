@@ -63,6 +63,7 @@ export function rowFromRecord(record: RegistryRecord, host?: Pick<RegistryRecord
     workingSince: record.workingSince,
     pane: record.pane,
     sessionFile: record.sessionFile,
+    sessionId: record.sessionId,
   };
 }
 
