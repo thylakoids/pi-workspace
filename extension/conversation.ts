@@ -2,19 +2,43 @@ import { getMarkdownTheme, getSelectListTheme, type Theme } from "@earendil-work
 import { Editor, Markdown, stripTerminalSequences, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
 import type { ChatLine } from "./types.ts";
 
+type Cursor = { message: number; row: number };
+type Block = { kind: ChatLine["kind"]; text: string; separator: boolean; lines: readonly string[] };
+const before = (a: Cursor, b: Cursor) => a.message < b.message || (a.message === b.message && a.row < b.row);
+
+/** Move between wrapped rows without laying out the rest of the transcript. */
+function move(start: Cursor, delta: number, count: number, block: (i: number) => readonly string[]): Cursor {
+  let { message, row } = start;
+  if (delta < 0) {
+    let left = -delta;
+    while (left > row) {
+      if (message === 0) return { message: 0, row: 0 };
+      left -= row;
+      row = block(--message).length;
+    }
+    return { message, row: row - left };
+  }
+  while (message < count) {
+    const rest = block(message).length - row;
+    if (delta < rest) return { message, row: row + delta };
+    delta -= rest;
+    message++;
+    row = 0;
+  }
+  return { message: count, row: 0 };
+}
+
 /** Per-thread composer and viewport. No transport, focus routing or launch policy here. */
 export class ConversationView {
   readonly editor: Editor;
-  private top = 0;
-  private limit = 0;
+  // No anchor means follow the newest messages. A browsing anchor keeps its
+  // message when new output arrives, even if the tail grows by many rows.
+  private anchor?: Cursor;
+  private moves: number[] = [];
+  private below = 0;
   page = 1;
-  private following = true;
   private markdown = new WeakMap<ChatLine, { source: string; block: Markdown }>();
-  private layout?: {
-    theme: Theme; width: number; body: string[];
-    rows: Array<ChatLine & { start: number }>;
-  };
-
+  private layout?: { theme: Theme; width: number; length: number; blocks: Map<number, Block> };
 
   constructor(tui: TUI, theme: Theme, submit: (text: string) => void) {
     this.editor = new Editor(tui, {
@@ -24,12 +48,13 @@ export class ConversationView {
     this.editor.onSubmit = text => {
       if (!text) return;
       this.editor.addToHistory(text);
-      this.following = true;
+      this.anchor = undefined;
+      this.moves.length = 0;
       submit(text);
     };
   }
   get hasDraft() { return Boolean(this.editor.getText()); }
-  get remaining() { return this.limit - this.top; }
+  get remaining() { return this.below; }
   invalidate() {
     this.editor.invalidate();
     this.releaseHistoryLayout();
@@ -39,8 +64,7 @@ export class ConversationView {
     this.layout = undefined;
   }
   scroll(delta: number) {
-    this.top = Math.max(0, Math.min(this.limit, this.top + delta));
-    this.following = this.top === this.limit;
+    if (delta) this.moves.push(delta);
   }
 
   private message(line: ChatLine, theme: Theme, width: number): readonly string[] {
@@ -61,41 +85,60 @@ export class ConversationView {
     return wrapTextWithAnsi(theme.fg(color, text), width);
   }
 
-  /** Keep the wrapped prefix: an editor keystroke shouldn't lay out the whole transcript. */
-  private history(theme: Theme, width: number, messages: ChatLine[]) {
-    if (this.layout?.width !== width || this.layout.theme !== theme) {
-      this.layout = { theme, width, body: [], rows: [] };
-    }
-    const { body, rows } = this.layout;
-    let shared = 0;
-    while (shared < rows.length && shared < messages.length) {
-      const before = rows[shared]!, after = messages[shared]!;
-      // RPC can recreate objects; streams can mutate the last object in place.
-      if (before.kind !== after.kind || before.text !== after.text) break;
-      shared++;
-    }
-    if (shared < rows.length) {
-      body.length = rows[shared]!.start;
-      rows.length = shared;
-    }
-    for (let i = shared; i < messages.length; i++) {
-      const line = messages[i]!;
-      rows.push({ kind: line.kind, text: line.text, start: body.length });
-      if (body.length && line.kind !== "tool") body.push("");
-      for (const part of this.message(line, theme, width)) body.push(part);
-    }
-    return body;
-  }
-
   render(theme: Theme, width: number, height: number, messages: ChatLine[], empty: string[], compose: boolean) {
     const editor = compose ? this.editor.render(width) : [];
-    const history = this.history(theme, width, messages);
-    const body = history.length ? history : empty;
     const room = Math.max(0, height - editor.length);
     this.page = Math.max(1, room - 1);
-    this.limit = Math.max(0, body.length - room);
-    this.top = this.following ? this.limit : Math.min(this.limit, this.top);
-    const lines = body.slice(this.top, this.top + room);
+    if (!room) return editor.slice(-height);
+    const count = messages.length;
+    if (this.layout?.width !== width || this.layout.theme !== theme) {
+      this.layout = { theme, width, length: count, blocks: new Map() };
+    }
+    const { blocks } = this.layout;
+    // Discard entries from a removed suffix, but don't scan the cache on every frame.
+    if (count < this.layout.length) for (const i of blocks.keys()) if (i >= count) blocks.delete(i);
+    this.layout.length = count;
+    if (!count) {
+      // A reopened agent can briefly be Loading; keep its scroll anchor until history arrives.
+      this.moves.length = 0;
+      this.below = 0;
+      return [...empty.slice(0, room), ...Array(Math.max(0, room - empty.length)).fill(""), ...editor];
+    }
+    // Blank assistant placeholders produce no rows. Do not introduce a leading gap.
+    const first = messages.findIndex(line => line.kind !== "assistant" ||
+      /^\s*[^\s\x1b]/.test(line.text) || stripTerminalSequences(line.text).trim() !== "");
+    const rows = (i: number): readonly string[] => {
+      const message = messages[i]!;
+      const separator = i > first && first !== -1 && message.kind !== "tool";
+      const cached = blocks.get(i);
+      if (cached?.kind === message.kind && cached.text === message.text && cached.separator === separator) return cached.lines;
+      const rendered = this.message(message, theme, width);
+      const lines = separator ? ["", ...rendered] : rendered;
+      blocks.set(i, { kind: message.kind, text: message.text, separator, lines });
+      return lines;
+    };
+    const tail = move({ message: count, row: 0 }, -room, count, rows);
+    let start = this.anchor && this.anchor.message < count
+      ? move({ message: this.anchor.message, row: Math.min(this.anchor.row, rows(this.anchor.message).length) }, 0, count, rows)
+      : tail;
+    if (before(tail, start)) start = tail;
+    for (const delta of this.moves) {
+      start = move(start, delta, count, rows);
+      if (before(tail, start)) start = tail;
+    }
+    this.moves.length = 0;
+    this.anchor = before(start, tail) ? start : undefined;
+    // Only materialize the viewport (and rows newly reached by scrolling).
+    let { message, row } = move(start, 0, count, rows);
+    const lines: string[] = [];
+    while (message < count && lines.length < room) {
+      const part = rows(message);
+      while (row < part.length && lines.length < room) lines.push(part[row++]!);
+      if (row === part.length) { row = 0; message++; }
+    }
+    this.below = 0;
+    if (this.anchor) for (; message < count; message++, row = 0) this.below += rows(message).length - row;
+    if (!lines.length) lines.push(...empty.slice(0, room));
     while (lines.length < room) lines.push("");
     return [...lines, ...editor].slice(-height);
   }

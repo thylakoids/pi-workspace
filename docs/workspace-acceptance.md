@@ -28,3 +28,16 @@ The old implementation formatted the unchanged transcript on every redraw. The n
 - macOS ARM64, Pi 1.10.0, tmux 3.8: 597 unit assertions passed (6 skipped by the default suite); the separately enabled live exit check, RPC integration, clean package install and both TUI modes passed.
 - Linux ARM64, Pi 1.10.0 standalone, tmux 3.3a: both TUI modes, concurrent worker flows, live and Closed-session switches, and the focused Linux exit regression passed. The full Linux workflow sandbox suite was **not certified**: the standard container denied the user namespace required by bubblewrap. This is distinct from the UI test result.
 - Not covered: a real remote provider round trip, physical keyboard input on Windows, and the user's own terminal and SSH path.
+
+## First paint with long history
+
+`npm run benchmark:latency -- --history 0 3000 --cold-samples 15` also times Enter on the synthetic open command to the first resulting terminal frame. This includes dispatch and building the synthetic fixture, not reading real history from disk. On Mac ARM64 with Pi 1.10.0, 3,000 messages, previous release versus lazy viewport:
+
+| Mode | Previous first-frame p50 / p95 | Lazy viewport p50 / p95 |
+| --- | ---: | ---: |
+| Fullscreen | 51.3 / 52.9 ms | 21.1 / 21.7 ms |
+| Regular | 52.2 / 53.4 ms | 20.1 / 21.8 ms |
+
+Initial paint formats only newly visible message blocks. Paging formats the newly encountered blocks, changing width rewraps the viewport, and a reader scrolled back stays anchored while new output arrives. A long individual Markdown message still has to be formatted as a whole.
+
+A separate narrowly scoped input comparison on the same Mac used an empty composer, a 160×36 PTY, the same short key sequences, and 24 measured samples (no prompt was submitted). Pi 1.10.0 with Sessions docked measured 3.3 / 4.6 ms p50 / p95; Codex CLI 0.178.0-alpha.5 with a temporary loopback provider measured 24.9 / 26.3 ms. This is a local typing-echo comparison, not a comparison of session restore, model response, SSH, Desktop, or overall workflow speed.

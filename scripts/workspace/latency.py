@@ -14,7 +14,7 @@ import termios
 import time
 
 
-def measure(pi, mode, counts, samples, use_workspace):
+def measure(pi, mode, counts, samples, use_workspace, cold_samples):
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="pi-ui-latency-") as directory:
         home = Path(directory)
@@ -72,9 +72,23 @@ def measure(pi, mode, counts, samples, use_workspace):
                 receive(.12)
                 durations.sort()
                 quantile = lambda q: round(durations[math.ceil(q * len(durations)) - 1], 2)
-                results.append({"mode": mode, "workspace": use_workspace, "history": count,
-                                "n": samples, "p50_ms": quantile(.5), "p95_ms": quantile(.95),
-                                "max_ms": quantile(1)})
+                metric = {"mode": mode, "workspace": use_workspace, "history": count,
+                          "n": samples, "p50_ms": quantile(.5), "p95_ms": quantile(.95),
+                          "max_ms": quantile(1)}
+                if cold_samples:
+                    cold = []
+                    for i in range(cold_samples + 2):
+                        os.write(fd, f"/qa-viewport {count} {i}".encode())
+                        receive(.05)
+                        start = time.perf_counter()
+                        os.write(fd, b"\r")
+                        elapsed = (receive(8, f"QA viewport ready {count}:{i}".encode()) - start) * 1000
+                        if i >= 2:
+                            cold.append(elapsed)
+                        receive(.03)
+                    durations = sorted(cold)
+                    metric.update(cold_n=cold_samples, cold_p50_ms=quantile(.5), cold_p95_ms=quantile(.95))
+                results.append(metric)
             return results
         finally:
             try:
@@ -91,8 +105,9 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=("fullscreen", "regular"), default="fullscreen")
     parser.add_argument("--samples", type=int, default=35)
     parser.add_argument("--history", type=int, nargs="+", default=[0, 250, 1500, 3000])
+    parser.add_argument("--cold-samples", type=int, default=0, help="Also time submit to first frame for a new viewport")
     parser.add_argument("--stock", action="store_true", help="Skip the workspace extension")
     args = parser.parse_args()
-    if args.samples < 1:
+    if args.samples < 1 or args.cold_samples < 0:
         parser.error("--samples must be positive")
-    print(json.dumps(measure(args.pi, args.mode, args.history, args.samples, not args.stock), indent=2))
+    print(json.dumps(measure(args.pi, args.mode, args.history, args.samples, not args.stock, args.cold_samples), indent=2))

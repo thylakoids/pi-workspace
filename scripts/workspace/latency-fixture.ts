@@ -7,7 +7,8 @@ export default function latencyFixture(pi: ExtensionAPI) {
   pi.registerCommand("qa-viewport", {
     description: "Install a synthetic conversation for local TUI latency measurement",
     handler: async (args, ctx) => {
-      const count = Number(args);
+      const [size, run] = args.trim().split(/\s+/);
+      const count = Number(size);
       if (!Number.isSafeInteger(count) || count < 0 || count > 10000) throw new Error("Invalid history size");
       if (count === 0) ctx.ui.setWidget("qa-history", undefined);
       else {
@@ -23,7 +24,7 @@ export default function latencyFixture(pi: ExtensionAPI) {
           };
         }, { placement: "aboveEditor" });
       }
-      ctx.ui.notify("QA viewport ready " + count, "info");
+      ctx.ui.notify("QA viewport ready " + count + (run ? ":" + run : ""), "info");
     },
   });
 }

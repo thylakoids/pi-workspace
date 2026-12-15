@@ -6,37 +6,43 @@ import type { ChatLine } from "../extension/types.ts";
 
 initTheme("dark");
 
-test("stable conversation wraps only once, including when snapshots replace the objects", () => {
+test("cold opening, resize and mutations lay out only rows reached by the viewport", () => {
   let wraps = 0;
   const theme = { fg: (_: string, text: string) => { wraps++; return text; } } as Theme;
   const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
-  const items: ChatLine[] = Array.from({ length: 1500 }, (_, i) => ({ kind: "tool", text: "running task " + i }));
+  const items: ChatLine[] = Array.from({ length: 3000 }, (_, i) => ({ kind: "tool", text: "task " + i }));
   const draw = (width = 44, height = 8) => view.render(theme, width, height, items, ["Empty"], false).join("\n");
-  assert.match(draw(), /running task 1499/);
-  assert.equal(wraps, 1500);
+  assert.match(draw(), /task 2999/);
+  assert.equal(wraps, 8);
   for (let i = 0; i < items.length; i++) items[i] = { ...items[i]! };
-  assert.match(draw(44, 9), /running task 1499/);
-  assert.equal(wraps, 1500);
+  assert.match(draw(), /task 2999/);
+  assert.equal(wraps, 8);
   items.at(-1)!.text = "updated tail";
   assert.match(draw(), /updated tail/);
-  assert.equal(wraps, 1501);
-  items.push({ kind: "user", text: "new message" });
-  assert.match(draw(), /new message/);
-  assert.equal(wraps, 1502);
-  view.scroll(-2000);
-  assert.match(draw(), /running task 0/);
-  items[0]!.text = "updated first";
-  assert.match(draw(), /updated first/);
-  assert.doesNotMatch(draw(), /running task 0\b/);
-  const wideWraps = wraps;
-  assert.match(draw(16), /updated first/);
-  assert.equal(wraps, wideWraps + items.length);
-  view.invalidate();
-  draw(16);
-  assert.equal(wraps, wideWraps + items.length * 2);
-  items.length = 0;
+  assert.equal(wraps, 9);
+  view.scroll(-view.page);
+  const page = draw();
+  assert.equal(wraps, 16, "one page only wraps newly exposed history");
+  assert.equal(view.remaining, 7);
+  items.push({ kind: "tool", text: "new message" });
+  assert.equal(draw(), page, "appending doesn't drag a browsing reader back to the tail");
+  assert.equal(view.remaining, 8);
+  const saved = items.splice(0);
   assert.match(draw(), /Empty/);
-  assert.doesNotMatch(draw(), /updated/);
+  view.releaseHistoryLayout(); // close/reopen while history is loaded asynchronously
+  items.push(...saved);
+  assert.equal(draw(), page);
+  view.scroll(20000);
+  assert.match(draw(), /new message/);
+  assert.equal(view.remaining, 0);
+  const beforeResize = wraps;
+  assert.match(draw(20), /new message/);
+  assert.equal(wraps, beforeResize + 8);
+  view.scroll(-20000);
+  assert.match(draw(20), /task 0\b/);
+  assert.equal(view.remaining, items.length - 8);
+  items[0]!.text = "updated first";
+  assert.match(draw(20), /updated first/);
 });
 
 test("warm layout matches a cold viewport through stream edits, history truncation and rewrap", () => {
@@ -62,4 +68,55 @@ test("warm layout matches a cold viewport through stream edits, history truncati
   check(14, 9);
   warm.releaseHistoryLayout();
   check(14, 9);
+});
+
+
+test("mixed wrapped rows scroll in order and keep the correct number below the viewport", () => {
+  const theme = { fg: (_: string, text: string) => text } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const messages: ChatLine[] = [
+    { kind: "assistant", text: "" }, { kind: "user", text: "alpha" },
+    { kind: "tool", text: "beta\ngamma" }, { kind: "user", text: "delta" },
+    { kind: "assistant", text: "" }, { kind: "tool", text: "omega" },
+  ];
+  const draw = () => view.render(theme, 40, 3, messages, [], false);
+  assert.deepEqual(draw(), ["› delta", "", "omega"]);
+  view.scroll(-2);
+  assert.deepEqual(draw(), ["gamma", "", "› delta"]);
+  assert.equal(view.remaining, 2);
+  view.scroll(-20);
+  assert.deepEqual(draw(), ["› alpha", "beta", "gamma"]);
+  assert.equal(view.remaining, 4);
+  view.scroll(1);
+  view.scroll(1);
+  assert.deepEqual(draw(), ["gamma", "", "› delta"]);
+});
+
+test("one-line transcript follows the reference viewport across scrolls, resizes and new output", () => {
+  const theme = { fg: (_: string, text: string) => text } as Theme;
+  const view = new ConversationView({ requestRender() {}, terminal: { rows: 32 } } as any, theme, () => {});
+  const messages: ChatLine[] = Array.from({ length: 24 }, (_, i) => ({ kind: "tool", text: "row " + i }));
+  let top = 0, limit = 0, following = true, height = 8, rng = 1453;
+  const check = () => {
+    limit = Math.max(0, messages.length - height);
+    top = following ? limit : Math.min(limit, top);
+    if (top === limit) following = true;
+    const expected = messages.slice(top, top + height).map(m => m.text);
+    while (expected.length < height) expected.push("");
+    assert.deepEqual(view.render(theme, 40, height, messages, [], false), expected);
+    assert.equal(view.remaining, limit - top);
+  };
+  check();
+  for (let i = 0; i < 200; i++) {
+    rng = (rng * 48271) % 2147483647;
+    if (rng % 5 === 0) messages.push({ kind: "tool", text: "new " + i });
+    else if (rng % 5 === 1) height = 4 + (rng % 15);
+    else {
+      const delta = rng % 31 - 15;
+      top = Math.max(0, Math.min(limit, top + delta));
+      following = top === limit;
+      view.scroll(delta);
+    }
+    check();
+  }
 });
