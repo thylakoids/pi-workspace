@@ -110,7 +110,7 @@ test("a cached history rename survives an older background scan and updates sear
 
 test("deletion during a background scan cannot resurrect the cached row", async t => {
   const h = await harness(t);
-  h.input("x"); await tick(); h.input("x");
+  h.input("\x7f"); await tick(); h.input("\x7f");
   await until(() => !existsSync(h.file) && h.screen().includes("No sessions"));
   h.release(); await h.scanFinished();
   assert.match(h.screen(), /Live 0 +Closed 0/);
@@ -118,11 +118,11 @@ test("deletion during a background scan cannot resurrect the cached row", async 
   assert.doesNotMatch(h.screen(), /Stale title/);
 });
 
-test("a closed file replaced after the first x is never deleted or renamed", async t => {
+test("a closed file replaced after the first Backspace is never deleted or renamed", async t => {
   const h = await harness(t);
-  h.input("x"); await tick();
+  h.input("\x7f"); await tick();
   writeFileSync(h.file, JSON.stringify({ type: "session", version: 3, id: "replacement", cwd: h.dir }) + "\n");
-  h.input("x"); await tick();
+  h.input("\x7f"); await tick();
   assert.ok(existsSync(h.file));
   assert.match(h.screen(), /changed/i);
   h.input("r"); h.input("\x15"); h.input("New title"); h.input("\r"); await tick();
@@ -132,9 +132,9 @@ test("a closed file replaced after the first x is never deleted or renamed", asy
 
 test("deletion rechecks the registry even before the next panel poll", async t => {
   const h = await harness(t);
-  h.input("x"); await tick();
+  h.input("\x7f"); await tick();
   writeRecord(registryDir(h.dir), { pid: process.pid, sessionFile: h.file, cwd: h.dir, state: "working", updatedAt: Date.now() });
-  h.input("x"); await tick();
+  h.input("\x7f"); await tick();
   assert.ok(existsSync(h.file));
   assert.match(h.screen(), /running/i);
 });

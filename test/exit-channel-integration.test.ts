@@ -1,4 +1,4 @@
-/** Exercise the actual extension and X key on macOS/Linux; shutdown is simulated. */
+/** Exercise the actual extension and Backspace on macOS/Linux; shutdown is simulated. */
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
@@ -57,20 +57,20 @@ async function harness(t: TestContext) {
       assert.match(view.render(120).join(""), /draft/);
       return () => view.handleInput("\x1b");
     },
-    async pressX() {
+    async pressBackspace() {
       opened = commands.get("sessions").handler("", context);
       await until(() => Boolean(view));
       view.render(120);
-      view.handleInput("x");
+      view.handleInput("\x7f");
       await until(() => shutdowns > 0 || view.render(120).join("\n").includes("exit registration"));
     },
   };
 }
 
-test("production macOS/Linux Idle X-key uses the target's shutdown callback", async t => {
+test("production macOS/Linux Idle Backspace uses the target's shutdown callback", async t => {
   const h = await harness(t);
   const registration = h.record()!.exitControl!;
-  await h.pressX();
+  await h.pressBackspace();
   assert.equal(h.shutdowns(), 1);
   assert.equal(h.record(), undefined);
   assert.equal(existsSync(registration.endpoint), false);

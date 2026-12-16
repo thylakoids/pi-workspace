@@ -40,6 +40,8 @@ export interface PanelOptions {
 
 /** Gap between two help columns: wide enough that they read as separate. */
 const HELP_GAP = 4;
+const ROW_ACTION_KEY = "backspace"; // The key labelled Delete (⌫) on a Mac.
+const ROW_ACTION_LABEL = "⌫";
 
 type Section = SessionState;
 const SECTIONS: Section[] = ["working", "idle", "closed"];
@@ -107,7 +109,7 @@ interface PanelCommand {
 
 const KEY_LABELS: Record<string, string> = {
   up: "↑", down: "↓", left: "←", right: "→", return: "enter", escape: "esc",
-  pageUp: "pgup", pageDown: "pgdn",
+  pageUp: "pgup", pageDown: "pgdn", [ROW_ACTION_KEY]: ROW_ACTION_LABEL,
 };
 
 function commandKey(command: PanelCommand, compact = false): string {
@@ -249,8 +251,7 @@ export class SessionsPanel {
     }
   }
 
-  /** x means three different things. See docs/adr/0002. */
-  private async pressX(row: SessionRow): Promise<void> {
+  private async actOnRow(row: SessionRow): Promise<void> {
     await this.attempt(async () => {
       if (row.state === "working") await this.options.actions.interrupt(row);
       else if (row.state === "idle") await this.options.actions.exit(row);
@@ -315,7 +316,7 @@ export class SessionsPanel {
         }, false, "home/end/gg/G"),
         command(["return"], "open", open, 5),
         command(["r"], "rename", () => { this.rename = { row, input: createInput(row.name) }; }, false),
-        command(["x"], row.background ? "inspect " + row.background : row.state === "working" ? "interrupt" : row.state === "idle" ? "exit" : "delete", () => this.pressX(row), false),
+        command([ROW_ACTION_KEY], row.background ? "inspect " + row.background : row.state === "working" ? "interrupt" : row.state === "idle" ? "exit" : "delete", () => this.actOnRow(row), false),
       ] : []),
       command(["tab", "shift+tab"], "filter", data => {
         this.selectFilter((this.filter + (matchesKey(data, "shift+tab") ? -1 : 1) + FILTERS.length) % FILTERS.length);
@@ -344,8 +345,8 @@ export class SessionsPanel {
     if (this.busy === "open") return "";
     if (this.busy) return truncateToWidth(theme.fg("muted", `${this.busy}…`), width);
     if (this.confirmation) {
-      const full = "x again to delete permanently";
-      const action = width >= full.length + 13 ? full : "x delete";
+      const full = ROW_ACTION_LABEL + " again to delete permanently";
+      const action = width >= full.length + 13 ? full : ROW_ACTION_LABEL + " delete";
       const separator = width >= action.length + 13 ? " · " : "  ";
       return truncateToWidth(theme.fg("error", action) + theme.fg("muted", separator) + this.keyHint(theme, "esc", "cancel"), width);
     }
@@ -457,7 +458,7 @@ export class SessionsPanel {
       return;
     }
     if (this.busy) return;
-    if (!this.rename && !this.searching && bindingMatches(data, "x") && isKeyRepeat(data)) return;
+    if (!this.rename && !this.searching && bindingMatches(data, ROW_ACTION_KEY) && isKeyRepeat(data)) return;
     if (this.rename?.generation && !matchesKey(data, "escape")) return;
     const editing = this.rename;
     const previous = this.selected?.row;
@@ -469,7 +470,7 @@ export class SessionsPanel {
       const target = this.confirmation;
       this.confirmation = null;
       this.revision++;
-      if (bindingMatches(data, "x")) {
+      if (bindingMatches(data, ROW_ACTION_KEY)) {
         const current = this.selected?.row;
         if (current?.state !== "closed" || !sameTarget(current, target)) return;
         this.busy = "delete";
@@ -484,13 +485,13 @@ export class SessionsPanel {
     if (command) {
       this.revision++;
       const key = command.keys[0];
-      const actsOnRow = !this.rename && (key === "return" || key === "r" || key === "x");
+      const actsOnRow = !this.rename && (key === "return" || key === "r" || key === ROW_ACTION_KEY);
       if (actsOnRow || (!this.help && !this.rename && (key === "up" || key === "pageUp" || key === "home"))) {
         if (this.scroll === "reveal" || (actsOnRow && isKeyRepeat(data))) return;
         const { row, position } = this.selected ?? {};
         // Reveal a changed or off-screen target before accepting a fresh keypress.
         const changed = actsOnRow && row && (!previous ? !!this.frameCache : !sameTarget(previous, row) ||
-          (key === "x" && (previous.state !== row.state || previous.background !== row.background || previous.mainRun !== row.mainRun)));
+          (key === ROW_ACTION_KEY && (previous.state !== row.state || previous.background !== row.background || previous.mainRun !== row.mainRun)));
         const hidden = this.scroll === "wheel" && position !== undefined &&
           (position < this.windowStart || position >= this.windowStart + this.pageSize);
         this.scroll = changed || hidden ? "reveal" : "follow";

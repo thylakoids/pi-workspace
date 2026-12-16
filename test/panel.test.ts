@@ -163,7 +163,7 @@ test("a reused process key cannot inherit a click from the previous frame", asyn
 });
 
 test("reloading the same PID and file invalidates pending row actions", async () => {
-  for (const input of ["x", "r", "\r", "click"]) {
+  for (const input of ["\x7f", "r", "\r", "click"]) {
     const target = row({ sessionFile: "/a.jsonl", pane: "%4", exitControl: { endpoint: "/old", token: "one" } });
     const { instance, calls } = panel(() => [target]);
     const draw = () => instance.render(theme, 40, 12);
@@ -182,7 +182,7 @@ test("reloading the same PID and file invalidates pending row actions", async ()
 });
 
 test("an empty list must render its first arrival before a shortcut acts on it", async () => {
-  for (const key of ["x", "r", "\r"]) {
+  for (const key of ["\x7f", "r", "\r"]) {
     const rows: SessionRow[] = [];
     const { instance, calls } = panel(() => rows);
     instance.render(theme, 40, 12);
@@ -210,7 +210,7 @@ test("rename gives the cursor back to Main on blur and restores its draft on ret
 });
 
 test("a refresh cannot redirect a row shortcut before the replacement is painted", async () => {
-  for (const key of ["x", "r", "\r"]) {
+  for (const key of ["\x7f", "r", "\r"]) {
     const rows = [row({ key: "old" }), row({ key: "other" })];
     const { instance, calls } = panel(() => rows);
     instance.render(theme, 40, 12);
@@ -222,17 +222,17 @@ test("a refresh cannot redirect a row shortcut before the replacement is painted
     assert.equal(instance.isEditingText(), false);
     instance.render(theme, 40, 12);
     assert.equal(instance.selectedKey(), "other");
-    await instance.handleInput("x");
+    await instance.handleInput("\x7f");
     assert.deepEqual(calls, ["exit"]);
   }
 });
 
-test("x cannot turn an intended interrupt into exit on a newly idle session", async () => {
+test("Backspace cannot turn an intended interrupt into exit on a newly idle session", async () => {
   const rows = [row({ state: "working" })];
   const { instance, calls } = panel(() => rows);
   instance.render(theme, 40, 12);
   rows[0] = row({ state: "idle" });
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, []);
 });
 
@@ -364,7 +364,7 @@ test("paging includes section headings and shows overflow at the edges", async (
   assert.ok(!last.at(-2)!.endsWith("↓ │"));
 });
 
-test("x interrupts a working row, exits an idle row, and confirms for a closed row", async () => {
+test("Backspace interrupts a working row, exits an idle row, and confirms for a closed row", async () => {
   const rows = [
     row({ key: "live:1", state: "working", workingSince: Date.now() - 1000 }),
     row({ key: "live:2", state: "idle" }),
@@ -373,32 +373,42 @@ test("x interrupts a working row, exits an idle row, and confirms for a closed r
   const { instance, calls } = panel(() => rows);
   instance.render(theme, 100, 20);
 
-  await instance.handleInput("X");
-  assert.deepEqual(calls, [], "the action key is lowercase x");
+  for (const key of ["x", "X", "\x1b[120u", "\x1b[3~", "\x1b[127;3u"]) await instance.handleInput(key);
+  assert.deepEqual(calls, [], "x, forward Delete and modified Backspace are inactive");
 
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, ["interrupt"], "working row must interrupt");
 
   await instance.handleInput("j");
-  await instance.handleInput("x");
-  assert.deepEqual(calls, ["interrupt", "exit"], "idle row must exit");
+  await instance.handleInput("\x1b[127u");
+  assert.deepEqual(calls, ["interrupt", "exit"], "idle row must exit with CSI-u Backspace");
 
   await instance.handleInput("j");
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, ["interrupt", "exit"], "closed row must not act before confirmation");
 
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, ["interrupt", "exit", "remove"], "confirming must delete");
+});
+
+test("neither x nor forward Delete can confirm a pending deletion", async () => {
+  for (const key of ["x", "\x1b[3~"]) {
+    const { instance, calls } = panel(() => [row({ state: "closed" })]);
+    await instance.handleInput("\x7f");
+    await instance.handleInput(key);
+    assert.deepEqual(calls, []);
+    assert.doesNotMatch(instance.render(theme, 100, 24).at(-2)!, /permanently/);
+  }
 });
 
 test("delete confirmation keeps the list and only replaces the footer", async () => {
   const { instance, calls } = panel(() => [row({ state: "closed", name: "Target session" })]);
   const before = instance.render(theme, 100, 24);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   const after = instance.render(theme, 100, 24);
   assert.deepEqual(after.slice(0, -2), before.slice(0, -2));
   assert.equal(after.at(-1), before.at(-1));
-  assert.match(after.at(-2)!, /x again to delete permanently · esc cancel/);
+  assert.match(after.at(-2)!, /⌫ again to delete permanently · esc cancel/);
   assert.deepEqual(calls, []);
   await instance.handleInput("\x1b");
   assert.deepEqual(calls, [], "Escape cancels without closing the panel");
@@ -407,12 +417,12 @@ test("delete confirmation keeps the list and only replaces the footer", async ()
 
 test("delete footer fits short and narrow panels", async () => {
   const { instance } = panel(() => [row({ state: "closed" })]);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   for (const width of [24, 40, 80]) for (const height of [8, 12, 24]) {
     const lines = instance.render(theme, width, height);
     assertWidths(lines, width);
     assert.ok(lines.length <= height);
-    assert.match(lines.at(-2)!, /x .*delete/);
+    assert.match(lines.at(-2)!, /⌫ .*delete/);
     assert.match(lines.at(-2)!, /esc cancel/);
   }
 });
@@ -424,17 +434,17 @@ test("deletion warning uses the existing error color", async () => {
     return text;
   }};
   const { instance } = panel(() => [row({ state: "closed" })]);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   instance.render(painted, 100, 24);
-  assert.ok(styles.includes("x again to delete permanently"));
+  assert.ok(styles.includes("⌫ again to delete permanently"));
 });
 
 test("deleting a row immediately selects its neighbour without waiting for render", async () => {
   let rows = [row({ key: "closed:1", state: "closed" }), row({ key: "closed:2", state: "closed" })];
   const { instance } = panel(() => rows, { remove: (removed: any) => { rows = rows.filter((entry) => entry.key !== removed.key); } });
   instance.render(theme, 80, 12);
-  await instance.handleInput("x");
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
+  await instance.handleInput("\x7f");
   assert.equal(instance.selectedKey(), "closed:2");
 });
 
@@ -475,6 +485,10 @@ test("R rescans and / searches", async () => {
   instance.render(theme, 100, 20);
   // The search box must show the query.
   assert.ok(instance.render(theme, 100, 20).some((l) => l.includes("/ x")));
+  await instance.handleInput("\x7f");
+  await instance.handleInput("\x7f");
+  assert.doesNotMatch(instance.render(theme, 100, 20).join("\n"), /\/ x/);
+  assert.deepEqual(calls, ["rescan"]);
 });
 
 test("search shows its caret and keeps empty results editable", async () => {
@@ -958,21 +972,21 @@ test("help groups movement aliases and reflects the selected action", async () =
   const working = instance.render(theme, 120, 24).join("\n");
   assert.match(working, /↑\/↓\/j\/k\s+move/);
   assert.doesNotMatch(working, /move too|open it|this list/);
-  assert.match(working, /x\s+interrupt/);
+  assert.match(working, /⌫\s+interrupt/);
   await instance.handleInput("\x1b");
   await instance.handleInput("j");
   await instance.handleInput("?");
   const closed = instance.render(theme, 120, 24).join("\n");
-  assert.match(closed, /x\s+delete/);
-  assert.doesNotMatch(closed, /x\s+interrupt/);
+  assert.match(closed, /⌫\s+delete/);
+  assert.doesNotMatch(closed, /⌫\s+interrupt/);
 });
 
 
 test("split paste cannot trigger Sessions shortcuts or confirm a pending deletion", async () => {
   for (const state of ["idle", "closed"]) {
     const { instance, calls } = panel(() => [row({ state })]);
-    if (state === "closed") await instance.handleInput("x");
-    for (const chunk of ["\x1b[200~", "x", "x", "\r", "q", "\x1b[201~"]) await instance.handleInput(chunk);
+    if (state === "closed") await instance.handleInput("\x7f");
+    for (const chunk of ["\x1b[200~", "\x7f", "\x7f", "\r", "q", "\x1b[201~"]) await instance.handleInput(chunk);
     assert.deepEqual(calls, []);
     await instance.handleInput("q");
     assert.deepEqual(calls, ["close"]);
@@ -1050,7 +1064,7 @@ test("compact footers keep help visible and leave secondary actions in the key l
   const help = instance.render(theme, 100, 24).join("\n");
   assert.match(help, /Keys/);
   assert.match(help, /r\s+rename/);
-  assert.match(help, /x\s+exit/);
+  assert.match(help, /⌫\s+exit/);
 });
 
 test("a session spawned by pi-interactive-subagents is not a closed row", () => {
@@ -1308,13 +1322,13 @@ test("a session manager without the probe still scans every project", () => {
 test("moving selection cancels deletion and the next row needs two presses", async () => {
   const { instance, calls } = panel(() => [row({ key: "a", state: "closed" }), row({ key: "b", state: "closed" })]);
   instance.render(theme, 100, 20);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   await instance.handleInput("j");
   assert.equal(instance.selectedKey(), "b");
   assert.doesNotMatch(instance.render(theme, 100, 20).at(-2)!, /permanently/);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, []);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, ["remove"]);
 });
 
@@ -1364,12 +1378,12 @@ test("a changed or missing confirmation target cannot be deleted", async () => {
     let rows = [row({ key: "a", state: "closed", sessionFile: "/tmp/a", sessionId: "original" })];
     const { instance, calls } = panel(() => rows);
     instance.render(theme, 100, 20);
-    await instance.handleInput("x");
+    await instance.handleInput("\x7f");
     if (change === "missing") rows = [];
     else if (change === "live") rows[0]!.state = "idle";
     else if (change === "file") rows[0]!.sessionFile = "/tmp/b";
     else rows[0]!.sessionId = "replacement";
-    await instance.handleInput("x");
+    await instance.handleInput("\x7f");
     assert.deepEqual(calls, [], change);
   }
 });
@@ -1377,25 +1391,25 @@ test("a changed or missing confirmation target cannot be deleted", async () => {
 test("key repeat cannot arm or confirm deletion", async () => {
   const { instance, calls } = panel(() => [row({ state: "closed" })]);
   instance.render(theme, 100, 20);
-  await instance.handleInput("\x1b[120;1:2u");
+  await instance.handleInput("\x1b[127;1:2u");
   assert.doesNotMatch(instance.render(theme, 100, 20).at(-2)!, /permanently/);
-  await instance.handleInput("x");
-  await instance.handleInput("\x1b[120;1:2u");
+  await instance.handleInput("\x7f");
+  await instance.handleInput("\x1b[127;1:2u");
   assert.deepEqual(calls, []);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.deepEqual(calls, ["remove"]);
 });
 
 test("failed deletion leaves the list visible and requires confirmation again", async () => {
   let attempts = 0;
   const { instance } = panel(() => [row({ state: "closed", name: "Keep me" })], { remove: () => { attempts++; throw new Error("Permission denied"); } });
-  await instance.handleInput("x");
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
+  await instance.handleInput("\x7f");
   assert.equal(attempts, 1);
   const screen = instance.render(theme, 100, 20).join("\n");
   assert.match(screen, /Keep me/);
   assert.match(screen, /Permission denied/);
-  await instance.handleInput("x");
+  await instance.handleInput("\x7f");
   assert.equal(attempts, 1);
 });
 

@@ -1,4 +1,4 @@
-/** Exercise the production extension and X-key path; no real process is signalled. */
+/** Exercise the production extension and Backspace path; no real process is signalled. */
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -84,7 +84,7 @@ function harness(t: TestContext) {
     registered: () => readRecord(registry, process.pid),
     async openTarget() {
       // The production channel publishes once bind completes. Otherwise that
-      // late publication can reinsert Host Pi and make X hit the wrong row.
+      // late publication can reinsert Host Pi and make Backspace hit the wrong row.
       const deadline = Date.now() + 3000;
       while (!readRecord(registry, process.pid)?.exitControl && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 5));
@@ -96,8 +96,8 @@ function harness(t: TestContext) {
       await settle();
       assert.ok(component.render(180).join("\n").includes("Target Pi"));
     },
-    async pressX() {
-      component.handleInput("x");
+    async pressBackspace() {
+      component.handleInput("\x7f");
       await settle();
       return component.render(180).join("\n");
     },
@@ -119,30 +119,30 @@ test("extension captures its own birth once and retains it across state publicat
   assert.equal(h.signals.filter(([, signal]) => signal !== 0).length, 0);
 });
 
-test("production X-key sends exactly one simulated SIGTERM to the matching registered Pi", { skip: process.platform !== "linux" }, async t => {
+test("production Backspace sends exactly one simulated SIGTERM to the matching registered Pi", { skip: process.platform !== "linux" }, async t => {
   const h = harness(t);
   await h.openTarget();
-  const screen = await h.pressX();
+  const screen = await h.pressBackspace();
   assert.doesNotMatch(screen, /refusing to stop/);
   assert.deepEqual(h.signals.filter(([, signal]) => signal !== 0), [[targetPid, "SIGTERM"]]);
   assert.equal(h.procReads.filter(path => path === `/proc/${targetPid}/stat`).length, 1);
 });
 
-test("production X-key refuses a reused live PID and shows the identity error", { skip: process.platform !== "linux" }, async t => {
+test("production Backspace refuses a reused live PID and shows the identity error", { skip: process.platform !== "linux" }, async t => {
   const h = harness(t);
   await h.openTarget();
   h.starts.set(targetPid, "999");
-  const screen = await h.pressX();
+  const screen = await h.pressBackspace();
   assert.match(screen, /Cannot confirm this Pi process's identity; refusing to stop it/);
   assert.ok(h.signals.some(([pid, signal]) => pid === targetPid && signal === 0), "old registry record was admitted by mocked liveness probes");
   assert.equal(h.signals.filter(([, signal]) => signal !== 0).length, 0);
 });
 
-test("production X-key refuses a leftover record when identity lookup finds no process", { skip: process.platform !== "linux" }, async t => {
+test("production Backspace refuses a leftover record when identity lookup finds no process", { skip: process.platform !== "linux" }, async t => {
   const h = harness(t);
   await h.openTarget();
   h.starts.delete(targetPid);
-  const screen = await h.pressX();
+  const screen = await h.pressBackspace();
   assert.match(screen, /Cannot confirm this Pi process's identity; refusing to stop it/);
   assert.equal(h.signals.filter(([, signal]) => signal !== 0).length, 0);
 });

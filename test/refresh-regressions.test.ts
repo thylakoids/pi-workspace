@@ -67,7 +67,7 @@ test("search content and action credentials refresh without an activity timestam
   assert.equal(view.needsRedraw(theme, 100, 20), true);
   assert.match(view.render(theme, 100, 20).join("\n"), /live:1/);
   await view.handleInput("\x1b");
-  await view.handleInput("x");
+  await view.handleInput("\x7f");
   assert.equal(token, "new");
 });
 
@@ -225,11 +225,11 @@ test("wheel browsing never retargets a keyboard action; reveal before acting", a
   assert.doesNotMatch(screen(), /Task 0|❯/);
   view.setFocused(true);
   assert.equal(view.selectedKey(), "Task 0");
-  await view.handleInput("x");
-  await view.handleInput("x"); // before the next paint
+  await view.handleInput("\x7f");
+  await view.handleInput("\x7f"); // before the next paint
   assert.deepEqual(exits, []);
   assert.match(screen(), /❯ ○ Task 0/);
-  await view.handleInput("x");
+  await view.handleInput("\x7f");
   assert.deepEqual(exits, ["Task 0"]);
 });
 

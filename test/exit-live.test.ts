@@ -92,7 +92,7 @@ test("real Pi TUI renames inline and exits Idle targets; reload and stale/busy c
   ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
   command(host.pane, "/sessions");
   await until(() => capture(host.pane).includes("Sessions") && capture(host.pane).includes("E2E target"), "real production panel must display the target");
-  await until(() => capture(host.pane).includes("Closed 40"), "history scan must index the live target before X");
+  await until(() => capture(host.pane).includes("Closed 40"), "history scan must index the live target before Backspace");
   tmux(["send-keys", "-t", host.pane, "Home"]);
   await until(() => /❯\s+○\s+E2E target/.test(capture(host.pane)), "the selected Idle row must be the fixture target");
   // Rename uses the selected list row; editing never replaces the session list.
@@ -118,9 +118,9 @@ test("real Pi TUI renames inline and exits Idle targets; reload and stale/busy c
   await until(() => capture(host.pane).includes("enter save"), "restore the original fixture name inline");
   send("C-u"); send("-l", "E2E target"); send("Enter");
   await until(() => record(target.file)?.name === "E2E target", "saving must restore the original fixture name");
-  writeFileSync(join(dir, "panel-before-x.txt"), capture(host.pane));
-  tmux(["send-keys", "-t", host.pane, "-l", "x"]);
-  await until(() => !alive(target.pane), "real panel X must let target Pi exit itself");
+  writeFileSync(join(dir, "panel-before-backspace.txt"), capture(host.pane));
+  tmux(["send-keys", "-t", host.pane, "BSpace"]);
+  await until(() => !alive(target.pane), "real panel Backspace must let target Pi exit itself");
   assert.equal(tmux(["display-message", "-p", "-t", target.pane, "#{pane_dead_status}"]), "0");
   assert.equal(record(target.file), undefined);
   assert.equal(existsSync(reloaded.exitControl!.endpoint), false);
@@ -129,7 +129,7 @@ test("real Pi TUI renames inline and exits Idle targets; reload and stale/busy c
   await until(() => /Closed[\s\S]*· E2E target/.test(capture(host.pane)), "the exited target must be visible in Closed without R");
   const afterExit = capture(host.pane).split("\n");
   assert.match(afterExit[afterExit.findIndex(line => line.trimStart().startsWith("Closed  ")) + 1]!, /· E2E target/, "the exited target must be the first Closed row");
-  writeFileSync(join(dir, "panel-after-x.txt"), capture(host.pane));
+  writeFileSync(join(dir, "panel-after-backspace.txt"), capture(host.pane));
 
   const busy = await launch("busy");
   command(busy.pane, "Hold this isolated run before its model request");
@@ -149,7 +149,7 @@ test("real Pi TUI renames inline and exits Idle targets; reload and stale/busy c
     assert.ok(!events(fixture.role).some(event => event.event.startsWith("forbidden_")), "no model/provider call may occur");
   }
   const result = { ok: true, pi, platform: process.platform, targetPid: reloaded.pid, hostPid: record(host.file)!.pid,
-    checks: ["inline-rename-preserves-list", "inline-caret-enter-saves", "inline-escape-cancels", "real-tui-idle-x", "real-target-shutdown-exit-0", "closed-transition-at-top-with-existing-history", "registry-and-endpoint-cleanup", "real-reload-new-credentials-same-pid", "stale-row-and-token-refusal", "real-pre-model-busy-refusal", "no-model-calls"],
+    checks: ["inline-rename-preserves-list", "inline-caret-enter-saves", "inline-escape-cancels", "real-tui-idle-backspace", "real-target-shutdown-exit-0", "closed-transition-at-top-with-existing-history", "registry-and-endpoint-cleanup", "real-reload-new-credentials-same-pid", "stale-row-and-token-refusal", "real-pre-model-busy-refusal", "no-model-calls"],
     limits: "Busy is a real Pi run held in before_agent_start before any provider request; it is not a completed streaming model turn. The held fixture is aborted before its first provider call and then quits through the normal Pi shutdown path." };
   writeFileSync(join(dir, "result.json"), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));

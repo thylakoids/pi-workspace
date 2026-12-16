@@ -30,6 +30,6 @@
 
 ## 验证
 
-保留模拟 Linux 身份校验的旧测试。新增使用真实临时本地 socket、模拟 shutdown 回调的测试，覆盖 macOS 的生产 X 键路径、正常/重复请求、旧凭据与同 PID 新实例、Working、会话变化、丢失/变更登记、失联/超时、reload 清理，以及 shutdown 期间尚未完成的监听不复活记录。测试不停止真实 Pi，也不向真实进程发送 SIGTERM。
+保留模拟 Linux 身份校验的旧测试。新增使用真实临时本地 socket、模拟 shutdown 回调的测试，覆盖 macOS 的生产 ⌫ 键路径、正常/重复请求、旧凭据与同 PID 新实例、Working、会话变化、丢失/变更登记、失联/超时、reload 清理，以及 shutdown 期间尚未完成的监听不复活记录。测试不停止真实 Pi，也不向真实进程发送 SIGTERM。
 
-另有默认跳过的真实应用 E2E：`PI_PANEL_EXIT_LIVE=1 node --test --experimental-strip-types test/exit-live.test.ts`。它在专用 tmux server 中启动已安装的 Pi TUI，使用临时 registry/settings，真正从宿主面板按 `x` 让目标调用自身 shutdown 并以 0 退出，同时验证同 PID 的实际 reload 更换凭据、旧行/错误凭据拒绝。忙状态检查在真实 `before_agent_start` 暂停，首个 provider 请求不执行；结束时 abort 后由 Pi 正常退出。此测试不模拟面板或 shutdown，但不覆盖模型已经流式输出的阶段。
+另有默认跳过的真实应用 E2E：`PI_PANEL_EXIT_LIVE=1 node --test --experimental-strip-types test/exit-live.test.ts`。它在专用 tmux server 中启动已安装的 Pi TUI，使用临时 registry/settings，真正从宿主面板按 `⌫` 让目标调用自身 shutdown 并以 0 退出，同时验证同 PID 的实际 reload 更换凭据、旧行/错误凭据拒绝。忙状态检查在真实 `before_agent_start` 暂停，首个 provider 请求不执行；结束时 abort 后由 Pi 正常退出。此测试不模拟面板或 shutdown，但不覆盖模型已经流式输出的阶段。

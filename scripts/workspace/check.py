@@ -415,7 +415,7 @@ try:
     wait(lambda s: "Ctrl+/ side" in s)
     tm("send-keys", "Left")
     wait(lambda s: "Working  1" in s and "● Side" in s)
-    tm("send-keys", "x")
+    tm("send-keys", "BSpace")
     wait(lambda s: "Esc stop" in s)
     tm("send-keys", "Escape")
     wait(lambda s: "Stopped" in s and "Idle  1" in s)
@@ -491,7 +491,7 @@ try:
     before = target_record()
     tm("send-keys", "-t", "test:", "C-/", "Left")
     wait(lambda _: all(token in tm("capture-pane", "-p", "-t", "test:") for token in ("tab filter", "Remote target")))
-    tm("send-keys", "-t", "test:", "Home", "x")
+    tm("send-keys", "-t", "test:", "Home", "BSpace")
     wait(lambda _: target_record().get("background") == "Side")
     assert target_record()["workingSince"] == before["workingSince"]
     assert "Esc stop" in remote() and "Stopped" not in remote()

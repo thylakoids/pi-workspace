@@ -79,13 +79,13 @@ async function harness(t: TestContext, late = false, empty = false, replaceOnExi
     persistTarget: () => persist(file, "Target session", 120_000),
     async exit() {
       screen();
-      component.handleInput("x");
+      component.handleInput("\x7f");
       await until(() => !readRecord(registry, process.pid) && !screen().includes("exit…"));
     },
   };
 }
 
-test("production Idle x exposes an already indexed target at the top of Closed without R", async t => {
+test("production Idle Backspace exposes an already indexed target at the top of Closed without R", async t => {
   const h = await harness(t);
   await h.scanned;
   await until(() => h.screen().includes("Closed 41"));
@@ -109,7 +109,7 @@ test("a history scan started before the target file existed cannot erase a succe
   assert.match(h.screen(), /Closed[^]*· Target session/);
 });
 
-test("Idle x leaves a different file created at the same path during shutdown untouched", async t => {
+test("Idle Backspace leaves a different file created at the same path during shutdown untouched", async t => {
   const h = await harness(t, false, true, true);
   await h.scanned;
   await until(() => h.screen().includes("Closed 41"));
@@ -118,7 +118,7 @@ test("Idle x leaves a different file created at the same path during shutdown un
   assert.doesNotMatch(h.screen(), /Target session/);
 });
 
-test("Idle x deletes a metadata-only session without adding it to Closed", async t => {
+test("Idle Backspace deletes a metadata-only session without adding it to Closed", async t => {
   const h = await harness(t, false, true);
   await h.scanned;
   await until(() => h.screen().includes("Closed 41"));
@@ -128,7 +128,7 @@ test("Idle x deletes a metadata-only session without adding it to Closed", async
   assert.doesNotMatch(h.screen(), /Target session|new session/);
 });
 
-test("Idle x on an unpersisted session does not create a phantom Closed row", async t => {
+test("Idle Backspace on an unpersisted session does not create a phantom Closed row", async t => {
   const h = await harness(t, true);
   await h.scanned;
   await h.exit();
