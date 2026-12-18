@@ -169,6 +169,7 @@ export class WorkspaceLayout {
           },
           invalidate: () => pane.invalidate(),
           render: (width: number) => mounted.frame = this.width(edge) ? pane.render(theme, width, this.height) : [],
+          wantsKeyRelease: edge === "left",
           handleMouse: this.fullscreenMouse,
           handleInput: (data: string) => this.afterInput(pane.handleInput(data)),
           dispose,

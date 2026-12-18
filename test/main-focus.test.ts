@@ -55,6 +55,16 @@ function mount(t: TestContext, fullscreen: boolean, deferOverlay = false) {
 }
 
 for (const fullscreen of [true, false]) {
+  test(`Sessions receives Backspace release (${fullscreen ? "fullscreen" : "regular"})`, async t => {
+    const { open, input, panelKeys, closePane } = mount(t, fullscreen);
+    const left = open("left");
+    input("\x1b[127;1:1u");
+    input("\x1b[127;1:3u");
+    assert.deepEqual(panelKeys, ["\x1b[127;1:1u", "\x1b[127;1:3u"]);
+    closePane.left!();
+    await left;
+  });
+
   test(`Main gets its current composer back from either pane (${fullscreen ? "fullscreen" : "regular"})`, async t => {
     const { tui, layout, original, input, open, replace, panelKeys } = mount(t, fullscreen);
     const left = open("left");

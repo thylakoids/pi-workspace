@@ -137,6 +137,8 @@ export class SessionsPanel {
   private browse?: { selected?: RowNode; start: number; scroll: "wheel" | "follow" };
   private searchInput = createInput();
   private searching = false;
+  // A repeat can outlive the row, the request and the selected session.
+  private rowActionLocked = false;
   private confirmation: SessionRow | null = null;
   /** The rename draft and its caret, which the arrows move like any text field. */
   private rename: { row: SessionRow; input: Input; generation?: AbortController } | null = null;
@@ -252,6 +254,7 @@ export class SessionsPanel {
   }
 
   private async actOnRow(row: SessionRow): Promise<void> {
+    this.rowActionLocked = true;
     await this.attempt(async () => {
       if (row.state === "working") await this.options.actions.interrupt(row);
       else if (row.state === "idle") await this.options.actions.exit(row);
@@ -345,10 +348,13 @@ export class SessionsPanel {
     if (this.busy === "open") return "";
     if (this.busy) return truncateToWidth(theme.fg("muted", `${this.busy}…`), width);
     if (this.confirmation) {
-      const full = ROW_ACTION_LABEL + " again to delete permanently";
-      const action = width >= full.length + 13 ? full : ROW_ACTION_LABEL + " delete";
+      const full = "y to delete permanently";
+      const action = width >= full.length + 13 ? full : "y delete";
       const separator = width >= action.length + 13 ? " · " : "  ";
       return truncateToWidth(theme.fg("error", action) + theme.fg("muted", separator) + this.keyHint(theme, "esc", "cancel"), width);
+    }
+    if (this.rowActionLocked && !this.help && !this.searching && !this.rename) {
+      return truncateToWidth(this.keyHint(theme, "esc", "unlock ⌫"), width);
     }
     const parts: string[] = [];
     const compact = width < 44;
@@ -445,7 +451,15 @@ export class SessionsPanel {
   }
 
   async handleInput(data: string): Promise<void> {
-    if (this.disposed || isKeyRelease(data)) return;
+    if (this.disposed) return;
+    // Release may arrive before an interrupt or exit has settled.
+    if (isKeyRelease(data)) {
+      if (!this.pasting && this.rowActionLocked && bindingMatches(data, ROW_ACTION_KEY)) {
+        this.rowActionLocked = false;
+        this.revision++;
+      }
+      return;
+    }
     if (this.gDeadline && !bindingMatches(data, "g")) this.gDeadline = 0;
     if (this.pasting || data.includes("\x1b[200~")) {
       this.pasting = !data.includes("\x1b[201~");
@@ -458,7 +472,14 @@ export class SessionsPanel {
       return;
     }
     if (this.busy) return;
-    if (!this.rename && !this.searching && bindingMatches(data, ROW_ACTION_KEY) && isKeyRepeat(data)) return;
+    if (!this.rename && !this.searching) {
+      if (bindingMatches(data, ROW_ACTION_KEY) && (this.rowActionLocked || isKeyRepeat(data))) return;
+      if (!this.help && this.rowActionLocked && matchesKey(data, "escape") && !isKeyRepeat(data)) {
+        this.rowActionLocked = false;
+        this.revision++;
+        if (!this.confirmation) return;
+      }
+    }
     if (this.rename?.generation && !matchesKey(data, "escape")) return;
     const editing = this.rename;
     const previous = this.selected?.row;
@@ -466,11 +487,12 @@ export class SessionsPanel {
     if (editing && !this.rename) return;
     this.clampSelection();
     if (this.confirmation) {
-      if (isKeyRepeat(data)) return;
+      // Even after a release, only y can confirm a deletion.
+      if (isKeyRepeat(data) || bindingMatches(data, ROW_ACTION_KEY)) return;
       const target = this.confirmation;
       this.confirmation = null;
       this.revision++;
-      if (bindingMatches(data, ROW_ACTION_KEY)) {
+      if (matchesKey(data, "y")) {
         const current = this.selected?.row;
         if (current?.state !== "closed" || !sameTarget(current, target)) return;
         this.busy = "delete";
@@ -496,6 +518,11 @@ export class SessionsPanel {
           (position < this.windowStart || position >= this.windowStart + this.pageSize);
         this.scroll = changed || hidden ? "reveal" : "follow";
         if (this.scroll === "reveal") return;
+      }
+      // Only explicit list navigation can re-arm a legacy terminal without Esc.
+      if (!this.help && !this.rename && !this.searching && !isKeyRepeat(data) &&
+          (key === "up" || key === "pageUp" || key === "home" || key === "tab")) {
+        this.rowActionLocked = false;
       }
       const pending = command.run(data);
       if (pending) await this.runPending(command.action, pending);

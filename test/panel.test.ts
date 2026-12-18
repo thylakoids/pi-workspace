@@ -387,7 +387,7 @@ test("Backspace interrupts a working row, exits an idle row, and confirms for a 
   await instance.handleInput("\x7f");
   assert.deepEqual(calls, ["interrupt", "exit"], "closed row must not act before confirmation");
 
-  await instance.handleInput("\x7f");
+  await instance.handleInput("y");
   assert.deepEqual(calls, ["interrupt", "exit", "remove"], "confirming must delete");
 });
 
@@ -408,7 +408,7 @@ test("delete confirmation keeps the list and only replaces the footer", async ()
   const after = instance.render(theme, 100, 24);
   assert.deepEqual(after.slice(0, -2), before.slice(0, -2));
   assert.equal(after.at(-1), before.at(-1));
-  assert.match(after.at(-2)!, /⌫ again to delete permanently · esc cancel/);
+  assert.match(after.at(-2)!, /y to delete permanently · esc cancel/);
   assert.deepEqual(calls, []);
   await instance.handleInput("\x1b");
   assert.deepEqual(calls, [], "Escape cancels without closing the panel");
@@ -422,7 +422,7 @@ test("delete footer fits short and narrow panels", async () => {
     const lines = instance.render(theme, width, height);
     assertWidths(lines, width);
     assert.ok(lines.length <= height);
-    assert.match(lines.at(-2)!, /⌫ .*delete/);
+    assert.match(lines.at(-2)!, /y .*delete/);
     assert.match(lines.at(-2)!, /esc cancel/);
   }
 });
@@ -436,7 +436,7 @@ test("deletion warning uses the existing error color", async () => {
   const { instance } = panel(() => [row({ state: "closed" })]);
   await instance.handleInput("\x7f");
   instance.render(painted, 100, 24);
-  assert.ok(styles.includes("⌫ again to delete permanently"));
+  assert.ok(styles.includes("y to delete permanently"));
 });
 
 test("deleting a row immediately selects its neighbour without waiting for render", async () => {
@@ -444,7 +444,7 @@ test("deleting a row immediately selects its neighbour without waiting for rende
   const { instance } = panel(() => rows, { remove: (removed: any) => { rows = rows.filter((entry) => entry.key !== removed.key); } });
   instance.render(theme, 80, 12);
   await instance.handleInput("\x7f");
-  await instance.handleInput("\x7f");
+  await instance.handleInput("y");
   assert.equal(instance.selectedKey(), "closed:2");
 });
 
@@ -1328,7 +1328,7 @@ test("moving selection cancels deletion and the next row needs two presses", asy
   assert.doesNotMatch(instance.render(theme, 100, 20).at(-2)!, /permanently/);
   await instance.handleInput("\x7f");
   assert.deepEqual(calls, []);
-  await instance.handleInput("\x7f");
+  await instance.handleInput("y");
   assert.deepEqual(calls, ["remove"]);
 });
 
@@ -1383,7 +1383,7 @@ test("a changed or missing confirmation target cannot be deleted", async () => {
     else if (change === "live") rows[0]!.state = "idle";
     else if (change === "file") rows[0]!.sessionFile = "/tmp/b";
     else rows[0]!.sessionId = "replacement";
-    await instance.handleInput("\x7f");
+    await instance.handleInput("y");
     assert.deepEqual(calls, [], change);
   }
 });
@@ -1396,7 +1396,7 @@ test("key repeat cannot arm or confirm deletion", async () => {
   await instance.handleInput("\x7f");
   await instance.handleInput("\x1b[127;1:2u");
   assert.deepEqual(calls, []);
-  await instance.handleInput("\x7f");
+  await instance.handleInput("y");
   assert.deepEqual(calls, ["remove"]);
 });
 
@@ -1404,7 +1404,7 @@ test("failed deletion leaves the list visible and requires confirmation again", 
   let attempts = 0;
   const { instance } = panel(() => [row({ state: "closed", name: "Keep me" })], { remove: () => { attempts++; throw new Error("Permission denied"); } });
   await instance.handleInput("\x7f");
-  await instance.handleInput("\x7f");
+  await instance.handleInput("y");
   assert.equal(attempts, 1);
   const screen = instance.render(theme, 100, 20).join("\n");
   assert.match(screen, /Keep me/);
@@ -1427,4 +1427,128 @@ test("Sessions uses the shared focus shortcut and keeps the search draft", async
   assert.match(instance.render(theme, 39, 14).join("\n"), /\/ draft/);
   await instance.handleInput("\x1b[47;5u");
   assert.deepEqual(calls, ["chat", "chat"]);
+});
+
+test("unmarked Backspace cannot cross a state change, focus cycle or automatic selection", async () => {
+  for (const key of ["\x7f", "\x1b[127u"]) {
+    let current = row({ state: "working" });
+    const calls: string[] = [];
+    const { instance } = panel(() => [current], {
+      interrupt() { calls.push("interrupt"); current = row({ state: "idle" }); },
+      exit() { calls.push("exit"); current = row({ state: "closed", key: "closed:a" }); },
+      remove() { calls.push("remove"); },
+    });
+    const screen = () => instance.render(theme, 80, 20).join("\n");
+    screen();
+    for (const expected of [["interrupt"], ["interrupt", "exit"]]) {
+      await instance.handleInput(key);
+      instance.setFocused(false);
+      instance.setFocused(true);
+      assert.match(screen(), /esc unlock ⌫/);
+      await instance.handleInput("\x1b[106;1:3u"); // unrelated release
+      for (let i = 0; i < 12; i++) {
+        await instance.handleInput(key);
+        screen();
+      }
+      assert.deepEqual(calls, expected);
+      assert.equal(instance.isEditingText(), false);
+      await instance.handleInput("\x1b");
+    }
+    await instance.handleInput(key);
+    assert.match(screen(), /y to delete/);
+    await instance.handleInput("\x1b[121;1:2u");
+    assert.deepEqual(calls, ["interrupt", "exit"]);
+    await instance.handleInput("y");
+    assert.deepEqual(calls, ["interrupt", "exit", "remove"]);
+  }
+});
+
+test("exit cannot cascade to another idle row; navigation explicitly unlocks it", async () => {
+  const rows = ["a", "b", "c"].map(key => row({ key }));
+  const exited: string[] = [];
+  const { instance } = panel(() => rows, { exit(target: SessionRow) {
+    exited.push(target.key);
+    rows.splice(rows.findIndex(entry => entry.key === target.key), 1);
+  } });
+  instance.render(theme, 80, 20);
+  await instance.handleInput("\x7f");
+  instance.render(theme, 80, 20);
+  await instance.handleInput("\x7f");
+  assert.deepEqual(exited, ["a"]);
+  await instance.handleInput("j");
+  await instance.handleInput("\x7f");
+  assert.deepEqual(exited, ["a", "c"]);
+});
+
+test("Backspace release while busy re-arms only after the request settles", async () => {
+  let finish!: () => void;
+  let attempts = 0;
+  const { instance } = panel(() => [row()], { exit() {
+    if (++attempts === 1) return new Promise<void>(resolve => { finish = resolve; });
+  } });
+  const pending = instance.handleInput("\x1b[127;1:1u");
+  await instance.handleInput("\x1b[127;1:3u");
+  await instance.handleInput("\x7f");
+  assert.equal(attempts, 1);
+  finish();
+  await pending;
+  await instance.handleInput("\x7f");
+  assert.equal(attempts, 2);
+});
+
+test("Backspace stays in empty search and rename inputs on a closed row", async () => {
+  for (const mode of ["/", "r"]) {
+    const { instance, calls } = panel(() => [row({ state: "closed", name: "ab" })]);
+    instance.render(theme, 80, 20);
+    await instance.handleInput(mode);
+    await instance.handleInput("a");
+    for (const key of ["\x7f", "\x1b[127u", "\x7f", "\x7f", "\x1b[127;1:2u", "y"]) {
+      await instance.handleInput(key);
+      assert.equal(instance.isEditingText(), true);
+      assert.doesNotMatch(instance.render(theme, 80, 20).at(-2)!, /permanently/);
+    }
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("two raw Backspaces on Closed never delete and Escape disarms y", async () => {
+  const { instance, calls } = panel(() => [row({ state: "closed" })]);
+  await instance.handleInput("\x7f");
+  await instance.handleInput("\x7f");
+  assert.deepEqual(calls, []);
+  assert.match(instance.render(theme, 80, 20).at(-2)!, /y to delete/);
+  await instance.handleInput("\x1b");
+  await instance.handleInput("y");
+  assert.deepEqual(calls, []);
+});
+
+test("tagged Backspace repeats cannot exit after interrupt or arm after exit", async () => {
+  let current = row({ state: "working" });
+  const { instance, calls } = panel(() => [current]);
+  for (const next of ["idle", "closed"]) {
+    instance.render(theme, 80, 20);
+    await instance.handleInput("\x1b[127;1:1u");
+    current = row({ state: next });
+    instance.render(theme, 80, 20);
+    await instance.handleInput("\x1b[127;1:2u");
+    await instance.handleInput("\x1b[127;1:3u");
+    assert.equal(instance.isEditingText(), false);
+  }
+  assert.deepEqual(calls, ["interrupt", "exit"]);
+});
+
+test("locked row actions still allow editing without unlocking on editor Escape", async () => {
+  for (const mode of ["r", "/"]) {
+    const { instance, calls } = panel(() => [row({ name: "abc" })]);
+    instance.render(theme, 80, 20);
+    await instance.handleInput("\x7f");
+    await instance.handleInput(mode);
+    await instance.handleInput("z");
+    await instance.handleInput("\x7f");
+    const lines = instance.render(theme, 80, 20);
+    assert.doesNotMatch(lines.join("\n"), /z/);
+    await instance.handleInput("\x1b");
+    await instance.handleInput("\x7f");
+    assert.deepEqual(calls, ["exit"]);
+  }
 });
